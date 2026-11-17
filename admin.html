@@ -613,6 +613,9 @@
     <button class="tab-btn" data-tab="top">Топ товаров</button>
     <button class="tab-btn" data-tab="ratings">Оценки</button>
     <button class="tab-btn" data-tab="districts">Районы</button>
+    <button class="tab-btn" data-tab="broadcast">📢 Рассылка</button>
+    <button class="tab-btn" data-tab="bans">🚫 Черный список</button>
+    <button class="tab-btn" data-tab="settings">⚙️ Настройки</button>
   </div>
   <div class="muted" id="countLabel"></div>
   <div id="list" style="margin-top:16px;"></div>
@@ -945,7 +948,7 @@ async function enterApp(){
   await loadPromos();
 }
 
-const TAB_TITLES = { products:'Товары', orders:'Заказы', questions:'Вопросы', reviews:'Отзывы', ratings:'Оценки товаров', promos:'Промокоды', announcements:'Акции и объявления', loyalty:'Баллы покупателей', sales:'Продажи товаров', top:'Топ товаров', districts:'Районы доставки' };
+const TAB_TITLES = { products:'Товары', orders:'Заказы', questions:'Вопросы', reviews:'Отзывы', ratings:'Оценки товаров', promos:'Промокоды', announcements:'Акции и объявления', loyalty:'Баллы покупателей', sales:'Продажи товаров', top:'Топ товаров', districts:'Районы доставки', broadcast:'Рассылка', bans:'Черный список', settings:'Настройки магазина' };
 
 document.querySelectorAll('.tab-btn').forEach(btn=>{
   btn.onclick = async () => {
@@ -989,6 +992,21 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
       document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
       try { await loadAnnouncements(); } catch(e){ showToast(e.message); announcements = null; }
       if (currentTab === 'announcements') renderAnnouncements();
+    } else if (currentTab === 'bans'){
+      document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
+      try { bansList = (await api('/api/admin/bans')).bans; } catch(e){ showToast(e.message); bansList = null; }
+      if (currentTab === 'bans') renderBans();
+    } else if (currentTab === 'settings'){
+      document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
+      try { shopSettings = await api('/api/admin/settings'); } catch(e){ showToast(e.message); shopSettings = null; }
+      if (currentTab === 'settings') renderSettings();
+    } else if (currentTab === 'broadcast'){
+      document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
+      try { await loadBroadcast(); } catch(e){ showToast(e.message); bcInfo = null; }
+      if (currentTab === 'broadcast'){
+        renderBroadcast();
+        if (bcInfo && bcInfo.job && bcInfo.job.status === 'running') bcTick();
+      }
     } else {
       await loadPromos();
       renderPromos();
@@ -1703,6 +1721,253 @@ async function openLoyaltyFor(tgId){
   try { await loadLoyalty(); renderLoyalty(); } catch(e){ showToast(e.message); return; }
   if (!loyalty.customers.some(x => x.telegram_id === tgId)) { showToast('У клиента пока нет записи о баллах'); return; }
   openLoyModal(tgId);
+}
+
+// --- Черный список -------------------------------------------------
+
+let bansList = null;     // [{ telegram_id, reason, banned_at, username, name }]
+
+function renderBans(){
+  const list = document.getElementById('list');
+  const countLabel = document.getElementById('countLabel');
+  if (!bansList){ countLabel.textContent = ''; list.innerHTML = '<div class="empty">Не удалось загрузить данные.</div>'; return; }
+  countLabel.textContent = `Заблокировано: ${bansList.length}`;
+  const rows = bansList.map(b => {
+    const who = [b.name, b.username ? '@' + b.username : ''].filter(Boolean).map(escR).join(' · ');
+    const when = b.banned_at ? new Date(b.banned_at).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' }) : '';
+    return `<tr>
+      <td style="padding:10px 8px;white-space:nowrap;"><b>${b.telegram_id}</b>${who ? `<div class="muted" style="font-size:12px;">${who}</div>` : ''}</td>
+      <td style="padding:10px 8px;">${escR(b.reason || '—')}</td>
+      <td style="padding:10px 8px;white-space:nowrap;" class="muted">${escR(when)}</td>
+      <td style="padding:10px 8px;text-align:right;"><button class="btn btn-outline" data-unban="${b.telegram_id}">Разблокировать</button></td>
+    </tr>`;
+  }).join('');
+  list.innerHTML = `
+    <div class="loy-card">
+      <div class="card-title">Заблокировать по Telegram ID</div>
+      <div class="card-sub">Заблокированный клиент не сможет пользоваться магазином и заказывать, ему не будут приходить рассылки.
+      Быстро заблокировать покупателя можно и кнопкой «🚫 Заблокировать пользователя» под уведомлением о заказе в Telegram.</div>
+      <label for="bnId">Telegram ID</label>
+      <input type="text" id="bnId" inputmode="numeric" autocomplete="off" placeholder="например, 123456789">
+      <label for="bnReason">Причина (необязательно)</label>
+      <input type="text" id="bnReason" maxlength="255" placeholder="Например: ложные заказы">
+      <div class="error" id="bnError"></div>
+      <button class="btn" id="bnAdd" style="width:100%;margin-top:12px;">🚫 Заблокировать</button>
+    </div>
+    <div class="loy-card" style="padding:6px 8px;overflow-x:auto;">
+      ${bansList.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px;">
+        <thead><tr class="muted" style="text-align:left;font-size:12px;">
+          <th style="padding:8px;">Telegram ID</th><th style="padding:8px;">Причина</th><th style="padding:8px;">Когда</th><th></th>
+        </tr></thead><tbody>${rows}</tbody></table>`
+        : '<div class="empty" style="padding:18px;">Чёрный список пуст.</div>'}
+    </div>`;
+
+  document.getElementById('bnAdd').onclick = async () => {
+    const btn = document.getElementById('bnAdd'), errEl = document.getElementById('bnError');
+    const id = document.getElementById('bnId').value.trim();
+    errEl.textContent = '';
+    if (!/^\d{1,19}$/.test(id) || Number(id) <= 0){ errEl.textContent = 'Telegram ID — это число'; return; }
+    if (!confirm(`Заблокировать пользователя ${id}?`)) return;
+    btn.disabled = true;
+    try {
+      await api('/api/admin/bans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ telegram_id: id, reason: document.getElementById('bnReason').value.trim() })
+      });
+      bansList = (await api('/api/admin/bans')).bans;
+      showToast('Пользователь заблокирован');
+      if (currentTab === 'bans') renderBans();
+    } catch(e){
+      errEl.textContent = e.message;
+      btn.disabled = false;
+    }
+  };
+  list.querySelectorAll('[data-unban]').forEach(b => {
+    b.onclick = async () => {
+      const id = b.dataset.unban;
+      if (!confirm(`Разблокировать пользователя ${id}?`)) return;
+      b.disabled = true;
+      try {
+        await api('/api/admin/bans/' + encodeURIComponent(id), { method: 'DELETE' });
+        bansList = bansList.filter(x => String(x.telegram_id) !== String(id));
+        showToast('Пользователь разблокирован');
+        if (currentTab === 'bans') renderBans();
+      } catch(e){
+        showToast(e.message);
+        b.disabled = false;
+      }
+    };
+  });
+}
+
+// --- Настройки магазина --------------------------------------------
+
+let shopSettings = null;     // { min_order_amount }
+
+function renderSettings(){
+  const list = document.getElementById('list');
+  const countLabel = document.getElementById('countLabel');
+  countLabel.textContent = '';
+  if (!shopSettings){ list.innerHTML = '<div class="empty">Не удалось загрузить данные.</div>'; return; }
+  list.innerHTML = `
+    <div class="loy-card">
+      <div class="card-title">Минимальная сумма заказа</div>
+      <div class="card-sub">Пока сумма товаров в корзине меньше этой, покупатель не сможет оформить заказ — об этом ему подскажет корзина,
+      а сервер дополнительно проверит сумму при создании заказа. Считается до промокода и баллов. Укажите 0, чтобы отключить ограничение.</div>
+      <label for="stMinOrder">Минимальная сумма заказа (₽)</label>
+      <input type="number" id="stMinOrder" min="0" max="1000000" step="1" inputmode="numeric" placeholder="1000" value="${Number(shopSettings.min_order_amount) || 0}">
+      <div class="error" id="stError"></div>
+      <button class="btn" id="stSave" style="width:100%;margin-top:12px;">Сохранить</button>
+    </div>`;
+  document.getElementById('stSave').onclick = async () => {
+    const btn = document.getElementById('stSave'), errEl = document.getElementById('stError');
+    const raw = document.getElementById('stMinOrder').value.trim();
+    errEl.textContent = '';
+    if (raw === '' || !Number.isFinite(Number(raw)) || Number(raw) < 0){ errEl.textContent = 'Введите сумму числом от 0'; return; }
+    btn.disabled = true;
+    try {
+      shopSettings = await api('/api/admin/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ min_order_amount: Math.floor(Number(raw)) })
+      });
+      document.getElementById('stMinOrder').value = shopSettings.min_order_amount;
+      showToast(shopSettings.min_order_amount > 0
+        ? `Минимальная сумма заказа: ${fmt(shopSettings.min_order_amount)}` : 'Ограничение отключено');
+    } catch(e){
+      errEl.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+}
+
+// --- Рассылка ------------------------------------------------------
+
+let bcInfo = null;          // { total_users, active_users, job }
+let bcTimer = null;
+const BC_TEXT_MAX = 4096, BC_CAPTION_MAX = 1024;
+
+async function loadBroadcast(){ bcInfo = await api('/api/admin/broadcast'); }
+
+function bcStatusHTML(job){
+  const run = job.status === 'running';
+  let h = run ? `⏳ Идёт рассылка: ${job.sent + job.failed} из ${job.total}…`
+              : (job.status === 'aborted' ? '⚠️ Рассылка остановлена' : '✅ Рассылка завершена');
+  h += `<br><b>Успешно отправлено: ${job.sent}, ошибок: ${job.failed}</b>`;
+  if (job.blocked) h += `<br><span class="muted">Заблокировали бота (исключены из следующих рассылок): ${job.blocked}</span>`;
+  if (job.error) h += `<br><span style="color:var(--danger)">${escR(job.error)}</span>`;
+  return h;
+}
+
+function bcPaint(){
+  if (currentTab !== 'broadcast' || !bcInfo) return;
+  const card = document.getElementById('bcStatusCard');
+  if (!card) return;
+  const job = bcInfo.job;
+  const running = !!(job && job.status === 'running');
+  card.style.display = job ? 'block' : 'none';
+  if (job) document.getElementById('bcStatus').innerHTML = bcStatusHTML(job);
+  const btn = document.getElementById('bcSend');
+  btn.disabled = running;
+  btn.textContent = running ? 'Идёт рассылка…' : 'Начать рассылку';
+  document.getElementById('countLabel').textContent =
+    `${bcInfo.active_users} активных получателей из ${bcInfo.total_users}`;
+}
+
+async function bcTick(){
+  clearTimeout(bcTimer);
+  if (!pwd) return;                                   // вышли из админки
+  try { await loadBroadcast(); } catch(e){ bcTimer = setTimeout(bcTick, 3000); return; }
+  bcPaint();
+  if (bcInfo.job && bcInfo.job.status === 'running') bcTimer = setTimeout(bcTick, 1500);
+  else if (bcInfo.job) showToast(bcInfo.job.summary);
+}
+
+function bcUpdateCount(){
+  const ta = document.getElementById('bcText'), ph = document.getElementById('bcPhoto');
+  if (!ta) return;
+  const max = ph.value.trim() ? BC_CAPTION_MAX : BC_TEXT_MAX;
+  const el = document.getElementById('bcCount');
+  el.textContent = `${ta.value.length} / ${max}`;
+  el.style.color = ta.value.length > max ? 'var(--danger)' : '';
+}
+
+function renderBroadcast(){
+  const list = document.getElementById('list');
+  if (!bcInfo){
+    document.getElementById('countLabel').textContent = '';
+    list.innerHTML = '<div class="empty">Не удалось загрузить данные.</div>';
+    return;
+  }
+  list.innerHTML = `
+    <div class="loy-card">
+      <div class="card-title">Новая рассылка</div>
+      <div class="card-sub">Сообщение получат все активные пользователи бота. Под ним будет кнопка «🛍 Открыть каталог».</div>
+
+      <label for="bcText">Текст сообщения</label>
+      <textarea id="bcText" rows="8" maxlength="${BC_TEXT_MAX}" placeholder="Привет! 🔥&#10;Новое поступление уже в каталоге…"></textarea>
+      <div class="muted" id="bcCount" style="text-align:right;margin-top:4px;"></div>
+
+      <label for="bcPhoto">Ссылка на фото <span class="muted" style="text-transform:none;letter-spacing:0;">— необязательно</span></label>
+      <input type="text" id="bcPhoto" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://…/photo.jpg">
+      <div class="muted" style="margin-top:6px;">Прямая ссылка на картинку. Если добавлено фото, текст становится подписью — до ${BC_CAPTION_MAX} символов.</div>
+      <div id="bcPreview" style="margin-top:10px;"></div>
+
+      <div class="error" id="bcError"></div>
+      <button class="btn" id="bcSend" style="width:100%;margin-top:12px;">Начать рассылку</button>
+    </div>
+    <div class="loy-card" id="bcStatusCard" style="display:none;">
+      <div id="bcStatus" style="font-size:14px;line-height:1.7;"></div>
+    </div>`;
+
+  const ta = document.getElementById('bcText'), ph = document.getElementById('bcPhoto');
+  const errEl = document.getElementById('bcError');
+  ta.addEventListener('input', bcUpdateCount);
+  ph.addEventListener('input', () => {
+    bcUpdateCount();
+    const url = ph.value.trim();
+    const box = document.getElementById('bcPreview');
+    box.innerHTML = '';
+    if (/^https?:\/\/\S+$/i.test(url)){
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = 'Предпросмотр фото';
+      img.style.cssText = 'max-width:100%;max-height:180px;border-radius:8px;display:block;';
+      img.onerror = () => { box.innerHTML = '<div class="muted">Не удалось загрузить картинку по этой ссылке.</div>'; };
+      box.appendChild(img);
+    }
+  });
+  bcUpdateCount();
+
+  document.getElementById('bcSend').onclick = async () => {
+    const text = ta.value.trim(), photo = ph.value.trim();
+    errEl.textContent = '';
+    if (!text){ errEl.textContent = 'Введите текст сообщения'; return; }
+    const max = photo ? BC_CAPTION_MAX : BC_TEXT_MAX;
+    if (text.length > max){ errEl.textContent = `Слишком длинный текст: ${text.length} из ${max} символов`; return; }
+    if (photo && !/^https?:\/\/\S+$/i.test(photo)){ errEl.textContent = 'Ссылка на фото должна начинаться с http:// или https://'; return; }
+    const n = bcInfo.active_users;
+    if (!confirm(`Отправить рассылку ${n} пользовател${n % 10 === 1 && n % 100 !== 11 ? 'ю' : 'ям'}${photo ? ' (с фото)' : ''}?\n\nПосле запуска остановить её нельзя.`)) return;
+    const btn = document.getElementById('bcSend');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/admin/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, photo_url: photo })
+      });
+      bcInfo.job = r.job;
+      bcPaint();
+      bcTick();
+    } catch(e){
+      errEl.textContent = e.message;
+      try { await loadBroadcast(); bcPaint(); if (bcInfo.job && bcInfo.job.status === 'running') bcTick(); } catch(_){}
+      if (!(bcInfo && bcInfo.job && bcInfo.job.status === 'running')) btn.disabled = false;
+    }
+  };
+  bcPaint();
 }
 
 // --- Reviews -------------------------------------------------------

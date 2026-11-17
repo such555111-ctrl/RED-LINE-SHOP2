@@ -12,10 +12,11 @@ import hmac
 import hashlib
 import gzip
 from collections import OrderedDict
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, quote
 from datetime import datetime, timedelta, timezone
 
 from flask import Flask, request, send_from_directory, abort, jsonify, Response
+from werkzeug.exceptions import HTTPException
 import telebot
 from telebot import types
 
@@ -41,7 +42,7 @@ SHOP_CONTACT = (os.environ.get("SHOP_CONTACT") or "RedLineMeneger").lstrip("@").
 
 # Ссылки на канал с ассортиментом/новостями и на канал с отзывами (можно переопределить переменными окружения).
 CHANNEL_URL = (os.environ.get("CHANNEL_URL") or "https://t.me/+omE97qV0gqczNDQy").strip()
-REVIEWS_URL = (os.environ.get("REVIEWS_URL") or "https://t.me/+JLZOziprvel1ODFi").strip()
+REVIEWS_URL = (os.environ.get("REVIEWS_URL") or "https://t.me/+XSPcb-8HZ1I1ZTFi").strip()
 
 # Пароль для входа в админ-панель (/admin). Задаётся в переменных окружения.
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD")
@@ -312,6 +313,61 @@ class ProductRating(Base):
     created_at  = Column(DateTime(timezone=True), nullable=False,
                          default=lambda: datetime.now(timezone.utc))
     updated_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc))
+
+
+class User(Base):
+    """Все, кто запускал бота (/start) или открывал мини-приложение. Основа для массовой рассылки.
+    is_active=False — бот заблокирован пользователем (или написать ему нельзя); /start вернёт True.
+    Таблица users создаётся автоматически при запуске."""
+    __tablename__ = "users"
+    id           = Column(Integer, primary_key=True)
+    telegram_id  = Column(BigInteger, nullable=False, unique=True, index=True)
+    username     = Column(String(64))
+    first_name   = Column(String(64))
+    is_active    = Column(Boolean, nullable=False, default=True, index=True)
+    created_at   = Column(DateTime(timezone=True), nullable=False,
+                          default=lambda: datetime.now(timezone.utc))
+    last_seen_at = Column(DateTime(timezone=True),
+                          default=lambda: datetime.now(timezone.utc))
+    blocked_at   = Column(DateTime(timezone=True))
+
+
+class CartSync(Base):
+    """Последняя известная корзина покупателя (для напоминания о брошенной корзине и её восстановления).
+    Одна строка на пользователя. Пустая корзина или оформленный заказ — строка удаляется.
+    Таблица cart_syncs создаётся автоматически при запуске."""
+    __tablename__ = "cart_syncs"
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, unique=True, index=True)
+    cart_data   = Column(JSONType, nullable=False, default=list)
+    updated_at  = Column(DateTime(timezone=True), nullable=False, index=True,
+                         default=lambda: datetime.now(timezone.utc))
+    is_reminded = Column(Boolean, nullable=False, default=False, index=True)
+
+
+class StockSubscription(Base):
+    """Подписка «Сообщить о поступлении». variant — вкус (у товаров со вкусами остаток ведётся по ним);
+    для товара без вкусов пустая строка. После отправки уведомления подписка удаляется.
+    Таблица stock_subscriptions создаётся автоматически при запуске."""
+    __tablename__ = "stock_subscriptions"
+    __table_args__ = (UniqueConstraint("telegram_id", "product_id", "variant", name="uq_stock_sub"),)
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, index=True)
+    product_id  = Column(Integer, nullable=False, index=True)
+    variant     = Column(String(60), nullable=False, default="")
+    created_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc))
+
+
+class BannedUser(Base):
+    """Чёрный список: заблокированные клиенты (Telegram ID). Таблица banned_users создаётся автоматически.
+    Блокировать можно и ID, которого ещё нет в users."""
+    __tablename__ = "banned_users"
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, unique=True, index=True)
+    reason      = Column(String(255))
+    banned_at   = Column(DateTime(timezone=True), nullable=False,
                          default=lambda: datetime.now(timezone.utc))
 
 
@@ -776,9 +832,105 @@ def load_products():
 _PRODUCTS_CACHE = {"ts": 0.0, "body": None}
 
 
+# --- «Сообщить о поступлении»: поиск товаров, которые появились на складе, и рассылка подписчикам ---
+
+def _stock_map(p):
+    """Остатки товара: {вкус: остаток} либо {"": остаток} без вкусов. None = учёт не ведётся (без ограничений)."""
+    vs = p.get("variants")
+    if vs:
+        return {v.get("name"): v.get("stock") for v in vs}
+    return {"": p.get("stock")}
+
+
+def _restock_events(before, items):
+    """before: {id товара: _stock_map}. Возвращает [(id, вкус, название)] для позиций, у которых остаток
+    был ровно 0, а стал > 0 (или учёт отключили — товар доступен без ограничений)."""
+    events = []
+    for p in items:
+        old_map = before.get(p.get("id"))
+        if not old_map:
+            continue
+        for key, new in _stock_map(p).items():
+            old = old_map.get(key)
+            if old is not None and int(old) == 0 and (new is None or int(new) > 0):
+                events.append((p.get("id"), key, p.get("name") or "Товар"))
+    return events
+
+
+def _restock_worker(events):
+    """Фоновая отправка уведомлений. Выполненные подписки (доставлено / бот заблокирован) удаляются;
+    при временном сбое подписка остаётся."""
+    if not BASE_URL:
+        return
+    for pid, variant, name in events:
+        try:
+            with DocSession() as db:
+                subs = [(s.id, s.telegram_id) for s in db.query(StockSubscription).filter(
+                    StockSubscription.product_id == pid, StockSubscription.variant == variant).all()]
+            if not subs:
+                continue
+            url = f"{BASE_URL}/?product={pid}" + (f"&size={quote(variant)}" if variant else "")
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton(text="🛍 Открыть товар", web_app=types.WebAppInfo(url=url)))
+            title = name + (f" ({variant})" if variant else "")
+            text = f"🔔 Отличные новости! Товар {title} снова в наличии на складе! Успейте оформить заказ."
+            done = []
+            bans = banned_ids()
+            for sub_id, tg_id in subs:
+                if tg_id in bans:                                # заблокированному не пишем, подписку убираем
+                    done.append(sub_id)
+                    continue
+                for attempt in range(2):
+                    try:
+                        bot.send_message(tg_id, text, reply_markup=markup)
+                        done.append(sub_id)
+                    except telebot.apihelper.ApiTelegramException as e:
+                        code = getattr(e, "error_code", None)
+                        desc = str(getattr(e, "description", "") or e).lower()
+                        if code == 429 and attempt == 0:
+                            time.sleep(min(_retry_after(e) + 1, 60))
+                            continue
+                        if code == 403 or (code == 400 and ("chat not found" in desc or "deactivated" in desc)):
+                            done.append(sub_id)                  # написать нельзя — подписка бессмысленна
+                            set_user_active(tg_id, False)
+                        else:
+                            log.warning("Уведомление о поступлении не доставлено %s — %s", tg_id, desc)
+                    except Exception:
+                        log.exception("Сбой отправки уведомления о поступлении %s", tg_id)
+                    break
+                time.sleep(0.05)
+            if done:
+                with DocSession() as db:
+                    db.query(StockSubscription).filter(StockSubscription.id.in_(done)).delete(synchronize_session=False)
+                    db.commit()
+            log.info("Поступление «%s»: уведомлено %d из %d", title, len(done), len(subs))
+        except Exception:
+            log.exception("Не удалось обработать подписки на товар %s", pid)
+
+
+def delete_subscriptions_for_product(pid):
+    try:
+        with DocSession() as db:
+            db.query(StockSubscription).filter(StockSubscription.product_id == pid).delete()
+            db.commit()
+    except Exception:
+        log.exception("Не удалось удалить подписки на товар %s", pid)
+
+
 def save_products(items):
+    try:
+        before = {p.get("id"): _stock_map(p) for p in load_products()}   # остатки до изменения
+    except Exception:
+        before = None
     _save_docs(Product, items)
     _PRODUCTS_CACHE["body"] = None          # каталог изменился — сбрасываем кэш витрины
+    if before:
+        try:
+            events = _restock_events(before, items)
+            if events:                      # отправляем в фоне — чтобы не держать блокировку данных
+                threading.Thread(target=_restock_worker, args=(events,), daemon=True).start()
+        except Exception:
+            log.exception("Не удалось проверить поступление товаров")
 
 
 def load_orders():
@@ -1362,6 +1514,23 @@ def notify_customer_status(o):
         log.warning("Не удалось уведомить покупателя о статусе заказа: %s", e)
 
 
+def _ban_button(order_id, banned):
+    """Кнопка чёрного списка под заказом: «Заблокировать» / «Разблокировать» в зависимости от состояния."""
+    if banned:
+        return types.InlineKeyboardButton("🔓 Разблокировать пользователя", callback_data=f"unban:{order_id}")
+    return types.InlineKeyboardButton("🚫 Заблокировать пользователя", callback_data=f"ban:{order_id}")
+
+
+def ban_only_keyboard(order):
+    """Клавиатура только с кнопкой бана (для отклонённых/завершённых заказов); None, если у заказа нет Telegram ID."""
+    cid = order.get("customer_chat_id")
+    if not cid:
+        return None
+    kb = types.InlineKeyboardMarkup()
+    kb.row(_ban_button(order.get("id"), is_banned(cid)))
+    return kb
+
+
 def status_keyboard(order):
     """Кнопки смены статуса для администратора в Telegram (без текущего статуса)."""
     kb = types.InlineKeyboardMarkup()
@@ -1371,6 +1540,8 @@ def status_keyboard(order):
                             ("done", "🏁 Выполнен"), ("cancelled", "❌ Отменён")) if code != cur]
     for i in range(0, len(btns), 2):
         kb.row(*btns[i:i + 2])
+    if order.get("customer_chat_id"):
+        kb.row(_ban_button(order.get("id"), is_banned(order.get("customer_chat_id"))))
     return kb
 
 
@@ -1380,7 +1551,48 @@ def order_keyboard(order_id):
         types.InlineKeyboardButton("✅ Принять", callback_data=f"ord:ok:{order_id}"),
         types.InlineKeyboardButton("❌ Отклонить", callback_data=f"ord:no:{order_id}"),
     )
+    kb.row(_ban_button(order_id, False))
     return kb
+
+
+@bot.callback_query_handler(func=lambda c: bool(c.data) and c.data.split(":")[0] in ("ban", "unban"))
+def on_ban_button(call: types.CallbackQuery):
+    """Кнопка «🚫 Заблокировать пользователя» под заказом: клиент сразу попадает в чёрный список."""
+    if not call.from_user or call.from_user.id not in ADMIN_CHAT_IDS:
+        bot.answer_callback_query(call.id, "Нет доступа", show_alert=True)
+        return
+    try:
+        action, raw_id = call.data.split(":")
+        oid = int(raw_id)
+    except ValueError:
+        bot.answer_callback_query(call.id, "Некорректные данные кнопки", show_alert=True)
+        return
+    order = next((o for o in load_orders() if o.get("id") == oid), None)
+    cid = order.get("customer_chat_id") if order else None
+    if order is None:
+        bot.answer_callback_query(call.id, "Заказ не найден", show_alert=True)
+        return
+    if not cid:
+        bot.answer_callback_query(call.id, "У этого заказа нет Telegram ID покупателя", show_alert=True)
+        return
+    banning = action == "ban"
+    if banning and cid in ADMIN_CHAT_IDS:
+        bot.answer_callback_query(call.id, "Нельзя заблокировать администратора", show_alert=True)
+        return
+    ok = ban_user(cid, f"Заказ RL-{oid}") if banning else unban_user(cid)
+    if not ok:
+        bot.answer_callback_query(call.id, "Ошибка базы данных, попробуйте ещё раз", show_alert=True)
+        return
+    bot.answer_callback_query(call.id, "🚫 Пользователь заблокирован" if banning else "🔓 Пользователь разблокирован")
+    try:                                   # меняем только кнопку бана, остальные кнопки заказа сохраняем
+        old = call.message.reply_markup
+        kb = types.InlineKeyboardMarkup()
+        for row in (old.keyboard if old else []):
+            kb.row(*[_ban_button(oid, banning) if (b.callback_data or "").split(":")[0] in ("ban", "unban") else b
+                     for b in row])
+        bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=kb)
+    except Exception as e:
+        log.warning("Не удалось обновить кнопки заказа после бана: %s", e)
 
 
 @bot.callback_query_handler(func=lambda c: bool(c.data) and c.data.startswith("ord:"))
@@ -1433,7 +1645,7 @@ def on_order_moderation(call: types.CallbackQuery):
     if accepted:
         finish("📌 Статус: Принят", status_keyboard(order))     # дальше — кнопки «Передан курьеру / Выполнен / Отменён»
     else:
-        finish("❌ Заказ отклонён")
+        finish("❌ Заказ отклонён", ban_only_keyboard(order))
     notify_customer_status(order)
 
 
@@ -1477,7 +1689,7 @@ def on_order_status_button(call: types.CallbackQuery):
     try:
         base = (call.message.text or "").split("\n\n📌")[0].split("\n\n✅ Заказ принят")[0]
         note = f"{base}\n\n📌 Статус: {STATUS_LABELS.get(target, target)}"
-        kb = None if target in ("done", "cancelled") else status_keyboard(order)
+        kb = ban_only_keyboard(order) if target in ("done", "cancelled") else status_keyboard(order)
         bot.edit_message_text(note, call.message.chat.id, call.message.message_id, reply_markup=kb)
     except Exception as e:
         log.warning("Не удалось обновить сообщение заказа: %s", e)
@@ -1713,10 +1925,726 @@ def admin_reset_product_ratings(pid):
     return jsonify({"ok": True, "product_id": pid, "deleted": deleted, "rating_avg": 0, "rating_count": 0})
 
 
+# =====================================================================
+#  ПОЛЬЗОВАТЕЛИ БОТА (таблица users) И МАССОВАЯ РАССЫЛКА
+# =====================================================================
+
+_USER_TOUCH = {}            # telegram_id -> время последней записи в базу (чтобы не писать на каждый запрос)
+_USER_TOUCH_TTL = 600
+
+
+def touch_user(tg_id, username=None, first_name=None, reactivate=False):
+    """Создаёт/обновляет запись о пользователе. reactivate=True (только /start и разблокировка бота)
+    возвращает is_active=True. Никогда не бросает исключений — не должна ломать основной запрос."""
+    try:
+        tg_id = int(tg_id)
+    except (TypeError, ValueError):
+        return
+    if tg_id <= 0:
+        return
+    now = time.time()
+    if not reactivate and now - _USER_TOUCH.get(tg_id, 0) < _USER_TOUCH_TTL:
+        return
+    username = (str(username or "").lstrip("@").strip()[:64]) or None
+    first_name = (str(first_name or "").strip()[:64]) or None
+    try:
+        with DocSession() as db:
+            u = db.query(User).filter(User.telegram_id == tg_id).first()
+            if u is None:
+                db.add(User(telegram_id=tg_id, username=username, first_name=first_name, is_active=True))
+                try:
+                    db.commit()
+                    _USER_TOUCH[tg_id] = now
+                    return
+                except IntegrityError:               # параллельный запрос успел создать запись
+                    db.rollback()
+                    u = db.query(User).filter(User.telegram_id == tg_id).first()
+                    if u is None:
+                        return
+            if username:
+                u.username = username
+            if first_name:
+                u.first_name = first_name
+            if reactivate and not u.is_active:
+                u.is_active = True
+                u.blocked_at = None
+            u.last_seen_at = datetime.now(timezone.utc)
+            db.commit()
+        _USER_TOUCH[tg_id] = now
+    except Exception:
+        log.exception("Не удалось сохранить пользователя %s", tg_id)
+
+
+def set_user_active(tg_id, active):
+    """Помечает пользователя активным/неактивным (бот заблокирован — is_active=False)."""
+    try:
+        with DocSession() as db:
+            u = db.query(User).filter(User.telegram_id == tg_id).first()
+            now = datetime.now(timezone.utc)
+            if u is None:
+                db.add(User(telegram_id=tg_id, is_active=active, blocked_at=None if active else now))
+            else:
+                if bool(u.is_active) == bool(active):
+                    return
+                u.is_active = bool(active)
+                u.blocked_at = None if active else now
+            db.commit()
+    except Exception:
+        log.exception("Не удалось обновить is_active пользователя %s", tg_id)
+
+
+@app.before_request
+def _track_webapp_user():
+    """Любой запрос мини-приложения с подписанным initData (оно присылает его при каждом открытии
+    через /api/ratings/mine и при оценках/заказах) записывает пользователя в таблицу users."""
+    p = request.path
+    if not p.startswith("/api/") or p.startswith("/api/admin/"):
+        return
+    init = request.headers.get("X-Telegram-Init-Data")
+    if not init:
+        return
+    try:
+        u = verify_telegram_init_data(init)
+        if u:
+            touch_user(u["id"], u.get("username"), u.get("first_name"))
+    except Exception:
+        log.exception("Не удалось записать пользователя мини-приложения")
+
+
+def backfill_users_once():
+    """Разовый перенос уже известных покупателей (баллы, заказы, отзывы, оценки) в таблицу users,
+    чтобы первая рассылка дошла и до тех, кто был в магазине до появления этого модуля."""
+    flag = "users_backfill_v1"
+    try:
+        with DocSession() as db:
+            if db.get(Meta, flag):
+                return
+            found = {}                                   # telegram_id -> (username, имя)
+
+            def add(tg, username=None, name=None):
+                try:
+                    tg = int(tg)
+                except (TypeError, ValueError):
+                    return
+                if tg > 0:
+                    old = found.get(tg, (None, None))
+                    found[tg] = (username or old[0], name or old[1])
+
+            for (tg,) in db.query(LoyaltyUser.telegram_id).all():
+                add(tg)
+            for tg, name in db.query(Review.telegram_id, Review.author_name).all():
+                add(tg, None, name)
+            for tg, name, un in db.query(ProductRating.telegram_id, ProductRating.author_name,
+                                         ProductRating.username).all():
+                add(tg, un, name)
+            for o in load_orders():
+                add(o.get("customer_chat_id"), o.get("customer_username"), o.get("name"))
+
+            existing = {r[0] for r in db.query(User.telegram_id).all()}
+            fresh = [User(telegram_id=tg, username=(un or "").lstrip("@")[:64] or None,
+                          first_name=(nm or "")[:64] or None, is_active=True)
+                     for tg, (un, nm) in found.items() if tg not in existing]
+            db.add_all(fresh)
+            db.add(Meta(key=flag, value=datetime.now(timezone.utc).isoformat()))
+            db.commit()
+            log.info("Пользователи перенесены в таблицу users: %d", len(fresh))
+    except Exception:
+        log.exception("Не удалось выполнить первичный перенос пользователей")
+
+
+backfill_users_once()
+
+
+# --- Массовая рассылка -------------------------------------------------
+
+BROADCAST_TEXT_MAX = 4096        # лимит Telegram на текст сообщения
+BROADCAST_CAPTION_MAX = 1024     # лимит Telegram на подпись к фото
+BROADCAST_DELAY = 0.05           # ~20 сообщений/сек — ниже лимита Telegram (30/сек)
+_BROADCAST_LOCK = threading.Lock()
+_BROADCAST = {"job": None}       # состояние последней рассылки (gunicorn работает одним процессом)
+
+
+def _broadcast_public(job):
+    if not job:
+        return None
+    return {
+        "id": job["id"], "status": job["status"], "total": job["total"],
+        "sent": job["sent"], "failed": job["failed"], "blocked": job["blocked"],
+        "error": job.get("error"), "started_at": job["started_at"], "finished_at": job.get("finished_at"),
+        "summary": f"Успешно отправлено: {job['sent']}, ошибок: {job['failed']}",
+    }
+
+
+def _retry_after(e, default=5):
+    try:
+        return int((getattr(e, "result_json", None) or {}).get("parameters", {}).get("retry_after") or default)
+    except (TypeError, ValueError, AttributeError):
+        return default
+
+
+def _broadcast_worker(job, ids, text, photo):
+    """Фоновая отправка. Блокировка бота (403) и недоступный чат → is_active=False."""
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton(text="🛍 Открыть каталог", web_app=types.WebAppInfo(url=BASE_URL + "/")))
+    try:
+        for tg_id in ids:
+            retries = 0
+            while True:
+                try:
+                    if photo:
+                        bot.send_photo(tg_id, photo, caption=text, reply_markup=markup)
+                    else:
+                        bot.send_message(tg_id, text, reply_markup=markup)
+                    job["sent"] += 1
+                except telebot.apihelper.ApiTelegramException as e:
+                    code = getattr(e, "error_code", None)
+                    desc = str(getattr(e, "description", "") or e)
+                    if code == 429 and retries < 3:              # слишком часто — ждём, сколько просит Telegram
+                        retries += 1
+                        time.sleep(min(_retry_after(e) + 1, 60))
+                        continue
+                    job["failed"] += 1
+                    low = desc.lower()
+                    if code == 403 or (code == 400 and ("chat not found" in low or "deactivated" in low)):
+                        job["blocked"] += 1
+                        set_user_active(tg_id, False)
+                    elif code == 400 and job["sent"] == 0:       # ошибка в самом сообщении/фото, а не у пользователя
+                        job["error"] = f"Telegram отклонил сообщение: {desc}"
+                        log.warning("Рассылка остановлена: %s", desc)
+                        return
+                    else:
+                        log.warning("Рассылка: не доставлено %s — %s", tg_id, desc)
+                except Exception:
+                    job["failed"] += 1
+                    log.exception("Рассылка: сбой отправки %s", tg_id)
+                break
+            time.sleep(BROADCAST_DELAY)
+    finally:
+        job["status"] = "aborted" if job.get("error") else "done"
+        job["finished_at"] = datetime.now(timezone.utc).isoformat()
+        summary = _broadcast_public(job)["summary"]
+        log.info("Рассылка %s завершена: %s (заблокировали бота: %d)", job["id"], summary, job["blocked"])
+        for admin_id in ADMIN_CHAT_IDS:                          # итог — админам в Telegram
+            try:
+                bot.send_message(admin_id, "📢 Рассылка завершена.\n" + summary
+                                 + (f"\nЗаблокировали бота: {job['blocked']}" if job["blocked"] else "")
+                                 + (f"\n⚠️ {job['error']}" if job.get("error") else ""))
+            except Exception:
+                pass
+
+
+@app.route("/api/admin/broadcast", methods=["GET"])
+def admin_broadcast_status():
+    """Размер аудитории и состояние последней рассылки (для опроса из админки)."""
+    require_admin()
+    with DocSession() as db:
+        total = db.query(func.count(User.id)).scalar() or 0
+        active = db.query(func.count(User.id)).filter(User.is_active.is_(True)).scalar() or 0
+    resp = jsonify({"total_users": total, "active_users": active,
+                    "job": _broadcast_public(_BROADCAST["job"])})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/admin/broadcast", methods=["POST"])
+def admin_broadcast():
+    """Запускает фоновую рассылку всем is_active=True. Сразу отвечает 202; итоговая статистика
+    («Успешно отправлено: X, ошибок: Y») доступна через GET /api/admin/broadcast."""
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    text = str(data.get("text") or "").strip()
+    photo = str(data.get("photo_url") or "").strip()
+    if not text:
+        abort(400, description="Введите текст сообщения")
+    if not BASE_URL:
+        abort(400, description="Не задан WEBHOOK_URL — нечего подставить в кнопку «Открыть каталог»")
+    if photo.startswith("/"):                                    # фото, загруженное через админку (/uploads/…)
+        photo = BASE_URL + photo
+    if photo and (len(photo) > 2048 or not re.match(r"^https?://\S+$", photo, re.I)):
+        abort(400, description="Ссылка на фото должна начинаться с http:// или https://")
+    limit = BROADCAST_CAPTION_MAX if photo else BROADCAST_TEXT_MAX
+    if len(text) > limit:
+        abort(400, description=f"Слишком длинный текст: {len(text)} из {limit} символов"
+                               + (" (с фото — не больше 1024)" if photo else ""))
+
+    with _BROADCAST_LOCK:
+        cur = _BROADCAST["job"]
+        if cur and cur["status"] == "running":
+            return jsonify({"error": "Рассылка уже идёт — дождитесь её окончания",
+                            "job": _broadcast_public(cur)}), 409
+        with DocSession() as db:
+            ids = [r[0] for r in db.query(User.telegram_id).filter(User.is_active.is_(True))
+                                   .order_by(User.id).all()]
+        bans = banned_ids()                                      # заблокированным рассылка не уходит
+        ids = [i for i in ids if i not in bans]
+        if not ids:
+            abort(400, description="Нет активных получателей")
+        job = {"id": uuid.uuid4().hex[:8], "status": "running", "total": len(ids),
+               "sent": 0, "failed": 0, "blocked": 0, "error": None,
+               "started_at": datetime.now(timezone.utc).isoformat(), "finished_at": None}
+        _BROADCAST["job"] = job
+        threading.Thread(target=_broadcast_worker, args=(job, ids, text, photo), daemon=True).start()
+    return jsonify({"job": _broadcast_public(job)}), 202
+
+
+# =====================================================================
+#  БРОШЕННЫЕ КОРЗИНЫ: синхронизация корзины и напоминание в Telegram
+# =====================================================================
+
+CART_REMIND_AFTER_MIN = _env_float("CART_REMIND_AFTER_MIN", 30)      # через сколько минут тишины напоминаем
+CART_CHECK_INTERVAL_MIN = _env_float("CART_CHECK_INTERVAL_MIN", 10)  # как часто проверяем
+CART_KEEP_DAYS = 30                                                  # старые корзины удаляем
+CART_MAX_ITEMS = 50
+CART_REMINDER_TEXT = ("👋 Вы оставили товары в корзине!\n"
+                      "Мы сохранили ваш выбор. Хотите завершить заказ прямо сейчас?")
+
+
+def sanitize_cart_items(raw):
+    """Чистит корзину, пришедшую с клиента. None — если это вообще не список."""
+    if not isinstance(raw, list):
+        return None
+    out = []
+    for it in raw[:CART_MAX_ITEMS]:
+        if not isinstance(it, dict):
+            continue
+        try:
+            pid, qty = int(it.get("id")), int(it.get("qty"))
+            price = float(it.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pid <= 0 or qty <= 0 or not math.isfinite(price):
+            continue
+        price = int(price) if price == int(price) else round(price, 2)
+        out.append({"id": pid, "name": str(it.get("name") or "")[:120],
+                    "size": str(it.get("size") or "")[:64], "qty": min(qty, 99), "price": price})
+    return out
+
+
+def clear_cart_sync(tg_id):
+    """Удаляет сохранённую корзину пользователя. Не бросает исключений."""
+    try:
+        with DocSession() as db:
+            db.query(CartSync).filter(CartSync.telegram_id == int(tg_id)).delete()
+            db.commit()
+    except Exception:
+        log.exception("Не удалось очистить сохранённую корзину %s", tg_id)
+
+
+@app.route("/api/cart/sync", methods=["POST"])
+def cart_sync():
+    """Фоновая синхронизация корзины из мини-приложения. Пользователь определяется по подписи
+    Telegram (initData), а не по telegram_id из тела — так чужую корзину не подменить.
+    Пустой список = корзину очистили (или оформили заказ) → запись удаляется."""
+    user = require_tg_user()
+    data = request.get_json(force=True, silent=True) or {}
+    items = sanitize_cart_items(data.get("items"))
+    if items is None:
+        abort(400, description="items должен быть списком")
+    tg_id = user["id"]
+    if not items:
+        clear_cart_sync(tg_id)
+        return jsonify({"ok": True, "cleared": True})
+    try:
+        with DocSession() as db:
+            row = db.query(CartSync).filter(CartSync.telegram_id == tg_id).first()
+            now = datetime.now(timezone.utc)
+            if row is None:
+                db.add(CartSync(telegram_id=tg_id, cart_data=items, updated_at=now, is_reminded=False))
+                try:
+                    db.commit()
+                    return jsonify({"ok": True})
+                except IntegrityError:                  # параллельный запрос успел создать запись
+                    db.rollback()
+                    row = db.query(CartSync).filter(CartSync.telegram_id == tg_id).first()
+                    if row is None:
+                        raise
+            if row.cart_data != items:                  # состав изменился → новый отсчёт и новое напоминание
+                row.cart_data = items
+                row.updated_at = now
+                row.is_reminded = False
+                db.commit()
+    except Exception:
+        log.exception("Не удалось сохранить корзину %s", tg_id)
+        return jsonify({"error": "Не удалось сохранить корзину"}), 500
+    return jsonify({"ok": True})
+
+
+@app.route("/api/cart/sync", methods=["GET"])
+def cart_restore():
+    """Сохранённая корзина текущего пользователя — мини-приложение восстанавливает её по кнопке из напоминания."""
+    user = require_tg_user()
+    try:
+        with DocSession() as db:
+            row = db.query(CartSync).filter(CartSync.telegram_id == user["id"]).first()
+            items = list(row.cart_data or []) if row else []
+    except Exception:
+        log.exception("Не удалось загрузить сохранённую корзину")
+        return jsonify({"error": "Не удалось загрузить корзину"}), 500
+    resp = jsonify({"items": items})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _cart_unclaim(row_id):
+    try:
+        with DocSession() as db:
+            db.query(CartSync).filter(CartSync.id == row_id).update({"is_reminded": False})
+            db.commit()
+    except Exception:
+        log.exception("Не удалось вернуть корзину в очередь напоминаний")
+
+
+def run_cart_reminders():
+    """Один проход: корзины, не менявшиеся ≥ CART_REMIND_AFTER_MIN минут, без заказа после них и с
+    is_reminded=False получают push. После отправки is_reminded=True — повторно не напоминаем
+    (пока пользователь не изменит состав корзины)."""
+    if not BASE_URL:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=CART_REMIND_AFTER_MIN)
+    with DocSession() as db:
+        db.query(CartSync).filter(CartSync.updated_at < now - timedelta(days=CART_KEEP_DAYS)).delete()
+        db.commit()
+        rows = db.query(CartSync.id, CartSync.telegram_id, CartSync.updated_at).filter(
+            CartSync.is_reminded.is_(False), CartSync.updated_at <= cutoff).all()
+        ids = [r[1] for r in rows]
+        inactive = {r[0] for r in db.query(User.telegram_id).filter(
+            User.telegram_id.in_(ids), User.is_active.is_(False)).all()} if ids else set()
+    if not rows:
+        return 0
+    inactive |= set(banned_ids())                # заблокированным напоминания не шлём
+
+    last_order = {}                              # telegram_id -> время последнего заказа
+    for o in load_orders():
+        try:
+            tg = int(o.get("customer_chat_id"))
+            dt = datetime.fromisoformat(str(o.get("created_at")))
+        except (TypeError, ValueError):
+            continue
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        if tg not in last_order or dt > last_order[tg]:
+            last_order[tg] = dt
+
+    markup = types.InlineKeyboardMarkup()
+    markup.add(types.InlineKeyboardButton(text="🛒 Перейти в корзину",
+                                          web_app=types.WebAppInfo(url=BASE_URL + "/?open=cart")))
+    sent = 0
+    for row_id, tg_id, upd in rows:
+        if upd.tzinfo is None:                   # SQLite отдаёт время без пояса
+            upd = upd.replace(tzinfo=timezone.utc)
+        if last_order.get(tg_id) and last_order[tg_id] >= upd:
+            clear_cart_sync(tg_id)               # заказ уже оформлен — корзина не брошена
+            continue
+        with DocSession() as db:                 # атомарно «забираем» запись: два процесса не отправят дубль
+            claimed = db.query(CartSync).filter(
+                CartSync.id == row_id, CartSync.is_reminded.is_(False),
+                CartSync.updated_at <= cutoff).update({"is_reminded": True})
+            db.commit()
+        if claimed != 1 or tg_id in inactive:    # изменили корзину в этот момент / бот заблокирован
+            continue
+        try:
+            bot.send_message(tg_id, CART_REMINDER_TEXT, reply_markup=markup)
+            sent += 1
+        except telebot.apihelper.ApiTelegramException as e:
+            code = getattr(e, "error_code", None)
+            desc = str(getattr(e, "description", "") or e).lower()
+            if code == 403 or (code == 400 and ("chat not found" in desc or "deactivated" in desc)):
+                set_user_active(tg_id, False)
+            elif code == 429 or (code or 0) >= 500:
+                _cart_unclaim(row_id)            # временный сбой — повторим на следующем проходе
+                if code == 429:
+                    break
+            else:
+                log.warning("Напоминание о корзине не доставлено %s — %s", tg_id, desc)
+        except Exception:
+            _cart_unclaim(row_id)
+            log.exception("Сбой отправки напоминания о корзине %s", tg_id)
+        time.sleep(0.05)
+    if sent:
+        log.info("Напоминаний о брошенных корзинах отправлено: %d", sent)
+    return sent
+
+
+def _cart_reminder_loop():
+    time.sleep(60)                               # дать приложению стартовать
+    while True:
+        try:
+            run_cart_reminders()
+        except Exception:
+            log.exception("Сбой проверки брошенных корзин")
+        time.sleep(max(60, CART_CHECK_INTERVAL_MIN * 60))
+
+
+def start_cart_reminder_thread():
+    """Фоновый поток вместо APScheduler: без новых зависимостей (на Render pip-install не меняем).
+    Отключить можно переменной окружения CART_REMINDERS=0."""
+    if os.environ.get("CART_REMINDERS", "1") == "0":
+        log.info("Напоминания о брошенных корзинах отключены (CART_REMINDERS=0)")
+        return
+    threading.Thread(target=_cart_reminder_loop, name="cart-reminders", daemon=True).start()
+
+
+# --- «Сообщить о поступлении»: подписка из карточки товара ----------------
+
+NOTIFY_MAX_PER_USER = 50
+
+
+@app.route("/api/products/notify-subscribe", methods=["POST"])
+def notify_subscribe():
+    """Подписка на поступление товара (или конкретного вкуса). Пользователь определяется по подписи
+    Telegram (initData), telegram_id из тела не используется. Повторная подписка — не ошибка."""
+    user = require_tg_user()
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        pid = int(data.get("product_id"))
+    except (TypeError, ValueError):
+        abort(400, description="Не указан товар")
+    p = next((x for x in load_products() if x.get("id") == pid), None)
+    if p is None:
+        abort(404, description="Товар не найден")
+    if p.get("variants"):
+        v = find_variant(p, " ".join(str(data.get("size") or "").split()))
+        if v is None:
+            abort(400, description="Выберите вкус")
+        variant, stock = v["name"], v.get("stock")
+    else:
+        variant, stock = "", p.get("stock")
+    if stock is None or int(stock) > 0:
+        abort(400, description="Товар уже в наличии — подписка не нужна")
+    tg_id = user["id"]
+    try:
+        with DocSession() as db:
+            exists = db.query(StockSubscription).filter(
+                StockSubscription.telegram_id == tg_id, StockSubscription.product_id == pid,
+                StockSubscription.variant == variant).first()
+            if exists:
+                return jsonify({"ok": True, "already": True})
+            if db.query(func.count(StockSubscription.id)).filter(
+                    StockSubscription.telegram_id == tg_id).scalar() >= NOTIFY_MAX_PER_USER:
+                abort(400, description="Слишком много подписок — дождитесь поступления прежних")
+            db.add(StockSubscription(telegram_id=tg_id, product_id=pid, variant=variant))
+            try:
+                db.commit()
+            except IntegrityError:              # параллельный запрос уже создал такую же подписку
+                db.rollback()
+                return jsonify({"ok": True, "already": True})
+    except HTTPException:
+        raise
+    except Exception:
+        log.exception("Не удалось сохранить подписку на поступление")
+        return jsonify({"error": "Не удалось оформить подписку"}), 500
+    return jsonify({"ok": True, "already": False})
+
+
+# =====================================================================
+#  ЧЁРНЫЙ СПИСОК (таблица banned_users)
+# =====================================================================
+
+BAN_MESSAGE = "Доступ заблокирован администратором"
+BAN_SCREEN_TEXT = "⛔️ Ваш аккаунт заблокирован. По всем вопросам обратитесь к менеджеру"
+_BAN_CACHE = {"ids": frozenset(), "ts": 0.0}
+_BAN_TTL = 15            # сек: так часто каждый процесс перечитывает список из базы (бан в этом процессе действует сразу)
+
+
+def banned_ids():
+    """Множество заблокированных Telegram ID (кэш на несколько секунд — проверка на каждом запросе дешёвая).
+    При сбое базы возвращается последний известный список: магазин не должен падать из-за чёрного списка."""
+    now = time.time()
+    if now - _BAN_CACHE["ts"] > _BAN_TTL:
+        try:
+            with DocSession() as db:
+                _BAN_CACHE["ids"] = frozenset(r[0] for r in db.query(BannedUser.telegram_id).all())
+        except Exception:
+            log.exception("Не удалось загрузить чёрный список")
+        _BAN_CACHE["ts"] = now
+    return _BAN_CACHE["ids"]
+
+
+def is_banned(tg_id):
+    try:
+        return int(tg_id) in banned_ids()
+    except (TypeError, ValueError):
+        return False
+
+
+def ban_user(tg_id, reason=""):
+    """Добавляет ID в чёрный список (повторный бан обновляет причину). True — успех."""
+    try:
+        tg_id = int(tg_id)
+        reason = (reason or "").strip()[:255] or None
+        with DocSession() as db:
+            row = db.query(BannedUser).filter(BannedUser.telegram_id == tg_id).first()
+            if row is None:
+                db.add(BannedUser(telegram_id=tg_id, reason=reason))
+            elif reason:
+                row.reason = reason
+            try:
+                db.commit()
+            except IntegrityError:                    # параллельный бан того же ID — результат тот же
+                db.rollback()
+        _BAN_CACHE["ts"] = 0.0
+        banned_ids()
+        return True
+    except Exception:
+        log.exception("Не удалось заблокировать %s", tg_id)
+        return False
+
+
+def unban_user(tg_id):
+    try:
+        with DocSession() as db:
+            db.query(BannedUser).filter(BannedUser.telegram_id == int(tg_id)).delete()
+            db.commit()
+        _BAN_CACHE["ts"] = 0.0
+        banned_ids()
+        return True
+    except Exception:
+        log.exception("Не удалось разблокировать %s", tg_id)
+        return False
+
+
+def _claimed_user_ids():
+    """Telegram ID клиента из запроса: подписанный initData (надёжно) + ID из тела/параметров запроса
+    (их можно подделать, но подделка работает только против самого себя — забаненный ID всё равно блокируется)."""
+    ids = set()
+    init = request.headers.get("X-Telegram-Init-Data")
+    if init:
+        u = verify_telegram_init_data(init)
+        if u and u.get("id"):
+            ids.add(int(u["id"]))
+    for key in ("telegram_id", "tg_id"):
+        try:
+            ids.add(int(request.args.get(key)))
+        except (TypeError, ValueError):
+            pass
+    if request.method in ("POST", "PUT", "PATCH"):
+        data = request.get_json(force=True, silent=True)
+        if isinstance(data, dict):
+            cands = [data.get("telegram_id"), data.get("tg_id")]
+            if isinstance(data.get("tg_user"), dict):
+                cands.append(data["tg_user"].get("id"))
+            for c in cands:
+                try:
+                    ids.add(int(c))
+                except (TypeError, ValueError):
+                    pass
+    return ids
+
+
+@app.before_request
+def _block_banned():
+    """Каталог, корзина, заказы и остальное API магазина закрыты для заблокированных клиентов: 403.
+    Не затрагиваются админка (/api/admin/*) и /api/config (контакт менеджера нужен на экране блокировки)."""
+    p = request.path
+    if not (p.startswith("/api/") or p == "/products.json"):
+        return
+    if p.startswith("/api/admin/") or p == "/api/config":
+        return
+    bans = banned_ids()
+    if not bans:
+        return
+    try:
+        hit = _claimed_user_ids() & bans
+    except Exception:
+        log.exception("Не удалось проверить чёрный список")
+        return
+    if hit:
+        resp = jsonify({"error": BAN_MESSAGE, "banned": True})
+        resp.status_code = 403
+        resp.headers["X-Banned"] = "1"                   # по нему мини-приложение показывает экран блокировки
+        return resp
+
+
+def _ban_row(row, info):
+    username, name = info.get(row.telegram_id, (None, None))
+    return {"telegram_id": row.telegram_id, "reason": row.reason or "",
+            "banned_at": row.banned_at.isoformat() if row.banned_at else None,
+            "username": username, "name": name}
+
+
+def _ban_names(ids):
+    """Имя/username заблокированных — из users, а если там нет, из их заказов."""
+    info = {}
+    if not ids:
+        return info
+    with DocSession() as db:
+        for u in db.query(User).filter(User.telegram_id.in_(list(ids))).all():
+            info[u.telegram_id] = (u.username, u.first_name)
+    try:
+        for o in load_orders():
+            try:
+                tg = int(o.get("customer_chat_id"))
+            except (TypeError, ValueError):
+                continue
+            if tg in ids and not any(info.get(tg, (None, None))):
+                info[tg] = (o.get("customer_username"), o.get("name"))
+    except Exception:
+        log.exception("Не удалось подтянуть имена заблокированных из заказов")
+    return info
+
+
+@app.route("/api/admin/bans", methods=["GET"])
+def admin_list_bans():
+    require_admin()
+    with DocSession() as db:
+        rows = db.query(BannedUser).order_by(BannedUser.banned_at.desc()).all()
+    info = _ban_names({r.telegram_id for r in rows})
+    return jsonify({"bans": [_ban_row(r, info) for r in rows]})
+
+
+@app.route("/api/admin/bans", methods=["POST"])
+def admin_add_ban():
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        tg_id = int(str(data.get("telegram_id") or "").strip())
+    except ValueError:
+        abort(400, description="Telegram ID — это число")
+    if tg_id <= 0 or tg_id > 2 ** 62:
+        abort(400, description="Некорректный Telegram ID")
+    if tg_id in ADMIN_CHAT_IDS:
+        abort(400, description="Нельзя заблокировать администратора")
+    if not ban_user(tg_id, str(data.get("reason") or "Добавлен вручную")):
+        return jsonify({"error": "Не удалось заблокировать"}), 500
+    with DocSession() as db:
+        row = db.query(BannedUser).filter(BannedUser.telegram_id == tg_id).first()
+    return jsonify({"ban": _ban_row(row, _ban_names({tg_id}))})
+
+
+@app.route("/api/admin/bans/<int:tg_id>", methods=["DELETE"])
+def admin_remove_ban(tg_id):
+    require_admin()
+    if not unban_user(tg_id):
+        return jsonify({"error": "Не удалось разблокировать"}), 500
+    return jsonify({"ok": True})
+
+
 # --- Telegram handlers -------------------------------------------------
+
+@bot.my_chat_member_handler()
+def on_my_chat_member(upd: types.ChatMemberUpdated):
+    """Пользователь заблокировал бота (kicked) или разблокировал (member) — обновляем is_active."""
+    try:
+        if upd.chat.type != "private":
+            return
+        status = upd.new_chat_member.status
+        if status in ("kicked", "left"):
+            set_user_active(upd.chat.id, False)
+        elif status == "member":
+            touch_user(upd.chat.id, upd.from_user.username, upd.from_user.first_name, reactivate=True)
+    except Exception:
+        log.exception("Не удалось обработать my_chat_member")
+
 
 @bot.message_handler(commands=["start"])
 def cmd_start(message: types.Message):
+    if message.from_user:                      # запоминаем пользователя для рассылки (и возвращаем is_active=True)
+        touch_user(message.from_user.id, message.from_user.username,
+                   message.from_user.first_name, reactivate=True)
+        if is_banned(message.from_user.id):        # заблокированному — только сообщение, без кнопки магазина
+            bot.send_message(message.chat.id, BAN_SCREEN_TEXT)
+            return
     if not BASE_URL:
         bot.send_message(
             message.chat.id,
@@ -1782,9 +2710,62 @@ def index():
     return serve_html("index.html")
 
 
+# --- Настройки магазина: минимальная сумма заказа (хранится в таблице meta) -------------
+
+MIN_ORDER_KEY = "min_order_amount"
+MIN_ORDER_DEFAULT = int(_env_float("MIN_ORDER_AMOUNT", 1000))     # пока админ не задал своё значение
+MIN_ORDER_MAX = 1_000_000
+
+
+def get_min_order_amount():
+    """Минимальная сумма заказа в ₽ (0 — ограничение выключено). Читается из базы при каждом вызове,
+    поэтому изменение в админке действует сразу, в том числе при нескольких процессах."""
+    try:
+        with DocSession() as db:
+            row = db.get(Meta, MIN_ORDER_KEY)
+            if row is not None and str(row.value or "").strip() != "":
+                return max(0, min(int(float(row.value)), MIN_ORDER_MAX))
+    except Exception:
+        log.exception("Не удалось прочитать минимальную сумму заказа")
+    return MIN_ORDER_DEFAULT
+
+
+@app.route("/api/admin/settings", methods=["GET"])
+def admin_get_settings():
+    require_admin()
+    return jsonify({"min_order_amount": get_min_order_amount()})
+
+
+@app.route("/api/admin/settings", methods=["PUT"])
+def admin_update_settings():
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    if "min_order_amount" in data:
+        raw = data.get("min_order_amount")
+        try:
+            value = int(float(str(raw).replace(" ", "").replace(",", ".")))
+        except (TypeError, ValueError):
+            abort(400, description="Введите минимальную сумму числом (0 — без ограничения)")
+        if value < 0 or value > MIN_ORDER_MAX:
+            abort(400, description=f"Сумма должна быть от 0 до {MIN_ORDER_MAX:,}".replace(",", " ") + " ₽")
+        try:
+            with DocSession() as db:
+                row = db.get(Meta, MIN_ORDER_KEY)
+                if row is None:
+                    db.add(Meta(key=MIN_ORDER_KEY, value=str(value)))
+                else:
+                    row.value = str(value)
+                db.commit()
+        except Exception:
+            log.exception("Не удалось сохранить минимальную сумму заказа")
+            return jsonify({"error": "Не удалось сохранить настройку"}), 500
+    return jsonify({"min_order_amount": get_min_order_amount()})
+
+
 @app.route("/api/config", methods=["GET"])
 def public_config():
     return jsonify({"contact": SHOP_CONTACT, "channel_url": CHANNEL_URL, "reviews_url": REVIEWS_URL, "delivery_fee": DELIVERY_FEE,
+                    "min_order_amount": get_min_order_amount(),
                     "free_delivery_from": FREE_DELIVERY_FROM, "pickup_points": PICKUP_POINTS,
                     "cashback_percent": CASHBACK_PERCENT, "max_points_percent": MAX_POINTS_PERCENT,
                     "point_value": POINT_VALUE})
@@ -1999,6 +2980,12 @@ def create_order():
 
     subtotal = sum(int(i.get("price") or 0) * int(i.get("qty") or 1) for i in items)
 
+    # минимальная сумма заказа: проверяем по ценам из базы (до промокода и баллов), клиент это не обойдёт
+    min_amount = get_min_order_amount()
+    if min_amount > 0 and subtotal < min_amount:
+        abort(400, description=f"Минимальная сумма заказа — {fmt_price(min_amount)}. "
+                               f"Добавьте товаров ещё на {fmt_price(min_amount - subtotal)}.")
+
     tg_user = data.get("tg_user") or {}
     try:
         customer_chat_id = int(tg_user.get("id")) if tg_user.get("id") else None
@@ -2094,6 +3081,8 @@ def create_order():
     }
     orders.append(order)
     save_orders(orders)
+    if customer_chat_id:
+        clear_cart_sync(customer_chat_id)      # заказ оформлен — корзина больше не «брошена»
 
     if promo:
         promos = load_promos()
@@ -2548,6 +3537,7 @@ def admin_delete_product(pid):
         delete_ratings_for_product(pid)         # оценки удалённого товара больше не нужны
     except Exception:
         log.exception("Не удалось удалить оценки товара %s", pid)
+    delete_subscriptions_for_product(pid)       # и подписки на поступление
     return jsonify({"ok": True})
 
 
@@ -3366,11 +4356,12 @@ def setup_webhook():
         return
     url = f"{BASE_URL}/webhook/{BOT_TOKEN}"
     bot.remove_webhook()
-    bot.set_webhook(url=url, allowed_updates=["message", "callback_query"])
+    bot.set_webhook(url=url, allowed_updates=["message", "callback_query", "my_chat_member"])
     log.info("Webhook установлен: %s", url)
 
 
 setup_webhook()
+start_cart_reminder_thread()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))

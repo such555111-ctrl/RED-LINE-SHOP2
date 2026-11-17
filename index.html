@@ -318,6 +318,8 @@
   .cart-meta{font-size:12px;color:var(--muted);margin-top:4px;}
   .cart-remove{background:none;border:none;color:var(--muted-dim);font-size:11px;text-decoration:underline;padding:4px 0;cursor:pointer;transition:all .15s;}
   .cart-remove:hover{color:var(--danger);}
+  .cart-min-hint{display:none;margin:-6px 0 14px;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.45;font-weight:600;color:#FFB020;background:rgba(255,176,32,.10);border:1px solid rgba(255,176,32,.35);}
+  .cart-min-hint.show{display:block;}
   .cart-total{display:flex;justify-content:space-between;align-items:baseline;padding:20px 0 18px;font-size:14px;}
   .cart-total b{color:var(--gold);font-family:var(--font-heading);font-size:22px;font-weight:900;}
   .cart-subtotal{display:flex;justify-content:space-between;align-items:baseline;padding:4px 0;font-size:12px;color:var(--muted);}
@@ -1411,6 +1413,7 @@
       <span class="pd-qty-hint" id="pdQtyHint"></span>
     </div>
     <button class="btn-primary" id="pdAdd">Добавить в корзину</button>
+    <button class="btn-primary" id="pdNotify" style="display:none;">🔔 Сообщить о поступлении</button>
     <button class="btn-secondary" id="pdAskBtn">
       <span class="btn-icon-label">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 19H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-3l-3.5 3v-3Z"/><path d="M12 8.5v.01M9.5 11a2.5 2.5 0 0 1 5 0c0 1.4-1.2 1.8-2 2.4-.4.3-.5.6-.5 1.1"/></svg>
@@ -1657,6 +1660,7 @@
     <div class="cart-subtotal" id="cartDiscountRow" style="display:none;"><span>Скидка</span><span id="cartDiscount">0 ₽</span></div>
     <div class="cart-subtotal loy-line" id="cartPointsRow" style="display:none;"><span>Скидка баллами</span><span id="cartPoints">−0 ₽</span></div>
     <div class="cart-total"><span>Итого</span><b id="cartTotal"><s class="loy-old" id="cartOld"></s><span id="cartNew">0 ₽</span></b></div>
+    <div class="cart-min-hint" id="cartMinHint" role="status"></div>
     <button class="btn-primary" id="checkoutBtn">Оформить заказ</button>
   </div>
 </div>
@@ -1792,6 +1796,41 @@
 
 <script>
 const tg = window.Telegram?.WebApp;
+
+// --- Чёрный список ---
+// Ко всем запросам магазина (/api/*, products.json) добавляем подписанный initData — по нему сервер надёжно узнаёт
+// клиента и проверяет бан. Если сервер ответил 403 с X-Banned — показываем экран блокировки.
+(function(){
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = function(input, init){
+    try {
+      if (typeof input === 'string' && tg?.initData && /^\/?(api\/|products\.json)/.test(input.replace(location.origin, ''))) {
+        const headers = new Headers((init && init.headers) || {});
+        if (!headers.has('X-Telegram-Init-Data')) headers.set('X-Telegram-Init-Data', tg.initData);
+        init = Object.assign({}, init, { headers });
+      }
+    } catch(e){}
+    return nativeFetch(input, init).then(res => {
+      if (res.status === 403 && res.headers.get('X-Banned') === '1') showBannedScreen();
+      return res;
+    });
+  };
+})();
+
+function showBannedScreen(){
+  if (document.getElementById('bannedScreen')) return;
+  const box = document.createElement('div');
+  box.id = 'bannedScreen';
+  box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0b0b0d;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;font-family:inherit;';
+  box.innerHTML =
+    '<div style="font-size:56px;line-height:1;">⛔️</div>' +
+    '<div style="font-size:20px;font-weight:700;">Ваш аккаунт заблокирован</div>' +
+    '<div style="font-size:15px;opacity:.75;max-width:320px;line-height:1.5;">По всем вопросам обратитесь к менеджеру</div>' +
+    '<button id="bannedContact" style="margin-top:8px;padding:13px 26px;border:0;border-radius:12px;background:#e11d2e;color:#fff;font-size:15px;font-weight:600;cursor:pointer;">💬 Написать менеджеру</button>';
+  document.body.appendChild(box);
+  document.getElementById('bannedContact').onclick = () => { if (typeof openContact === 'function') openContact(); };
+  try { tg?.HapticFeedback?.notificationOccurred('error'); } catch(e){}
+}
 if (tg) { tg.ready(); tg.expand(); try{ tg.setBackgroundColor('#070304'); tg.setHeaderColor('#070304'); tg.MainButton.hide(); }catch(e){} }
 
 const SWATCHES = [
@@ -1802,6 +1841,7 @@ const SWATCHES = [
   'radial-gradient(circle at 75% 15%,rgba(255,255,255,.16),transparent 45%),linear-gradient(155deg,#1F6E34,#08190D 92%)',
   'radial-gradient(circle at 75% 15%,rgba(255,255,255,.16),transparent 45%),linear-gradient(155deg,#A38A8D,#190C0E 92%)'
 ];
+let MIN_ORDER_AMOUNT = 0;      // минимальная сумма заказа, ₽ (задаётся в админке, приходит с /api/config; 0 — без ограничения)
 let DELIVERY_FEE = 59;
 let FREE_DELIVERY_FROM = 990; // бесплатная доставка от этой суммы товаров (после промокода); 0 — отключено
 var DISTRICTS = [];           // районы доставки с ценами (с сервера); пусто — действует единая цена DELIVERY_FEE
@@ -1829,6 +1869,10 @@ const media = (p, w) => slideBg(firstImage(p), p, w);
 let PRODUCTS = [];
 let cart = [];
 let appliedPromo = null; // { code, type, value }
+// --- брошенная корзина: фоновая синхронизация с сервером (состояние объявлено здесь, т.к. updateBadge вызывается рано) ---
+let cartSyncReady = false;      // true после попытки восстановить корзину — раньше синхронизировать нельзя (иначе сотрём сохранённую)
+let cartSyncTimer = null;
+let cartLastSent = '[]';        // что сервер уже знает; пустую корзину на старте не отправляем
 
 // --- баллы лояльности: 1 балл = 0,5 ₽ ---
 const LOYALTY = { maxPercent: 30, cashbackPercent: 5, pointValue: 0.5 };
@@ -2532,6 +2576,61 @@ function refreshPdState(){
   const addBtn = document.getElementById('pdAdd');
   addBtn.disabled = avail === 0;
   addBtn.textContent = have === 0 ? 'Нет в наличии' : (avail === 0 ? 'Весь остаток в корзине' : 'Добавить в корзину');
+  // остаток 0 (или выбранного вкуса нет) — вместо неактивной кнопки покупки предлагаем подписку на поступление
+  const soldOut = have === 0;
+  const notifyBtn = document.getElementById('pdNotify');
+  addBtn.style.display = soldOut ? 'none' : '';
+  document.getElementById('pdQtyRow').style.display = soldOut ? 'none' : '';
+  notifyBtn.style.display = soldOut ? '' : 'none';
+  if (soldOut){
+    const subscribed = notifySubs.has(p.id + '|' + (hasV ? size : ''));
+    notifyBtn.disabled = subscribed || notifyBusy;
+    notifyBtn.textContent = subscribed ? '🔔 Вы подписаны' : '🔔 Сообщить о поступлении';
+  }
+}
+
+// --- «Сообщить о поступлении» ---
+const notifySubs = new Set();      // подписки, оформленные в этой сессии: "<id>|<вкус>"
+let notifyBusy = false;
+document.getElementById('pdNotify').onclick = async () => {
+  const p = currentProduct;
+  if (!p || notifyBusy) return;
+  if (!tg?.initData){ showToast('Откройте магазин из Telegram, чтобы подписаться', 'error'); return; }
+  const hasV = !!variantsOf(p);
+  const size = hasV ? pdSel.size : '';
+  notifyBusy = true; refreshPdState();
+  try {
+    const r = await fetch('/api/products/notify-subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+      body: JSON.stringify({ product_id: p.id, size, telegram_id: tg.initDataUnsafe?.user?.id || null })
+    });
+    if (!r.ok){
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.error || 'Не удалось оформить подписку');
+    }
+    notifySubs.add(p.id + '|' + size);
+    showToast('Вы подписались! Как только товар появится на складе, бот пришлет вам сообщение.', 'success');
+    if (tg) tg.HapticFeedback?.notificationOccurred('success');
+  } catch(e){
+    showToast(e.message, 'error');
+    if (tg) tg.HapticFeedback?.notificationOccurred('error');
+  } finally {
+    notifyBusy = false;
+    if (currentProduct) refreshPdState();
+  }
+};
+
+// кнопка «Открыть товар» из уведомления открывает магазин с ?product=ID[&size=вкус]
+function openDeepLinkProduct(){
+  try {
+    const q = new URLSearchParams(location.search);
+    const id = Number(q.get('product'));
+    if (!id || !PRODUCTS.some(p => p.id === id)) return;
+    openProduct(id);
+    const size = q.get('size');
+    if (size && currentProduct.sizes.includes(size)){ pdSel.size = size; pdSel.qty = 1; renderPdSizes(currentProduct); }
+  } catch(e){}
 }
 document.getElementById('pdQtyMinus').onclick = () => { if (pdSel.qty > 1){ pdSel.qty--; refreshPdState(); } };
 document.getElementById('pdQtyPlus').onclick = () => {
@@ -2691,6 +2790,75 @@ function updateBadge(){
   badge.textContent = count;
   badge.style.display = count>0 ? 'flex':'none';
   if (typeof syncQaCounts === 'function') syncQaCounts();
+  scheduleCartSync();
+}
+
+// --- Брошенная корзина: POST /api/cart/sync (дебаунс 5 сек) и восстановление по кнопке из напоминания ---
+function cartSnapshot(){
+  return JSON.stringify(cart.map(i => ({ id:i.id, name:i.name, size:i.size, qty:i.qty, price:i.price })));
+}
+function scheduleCartSync(){
+  if (!cartSyncReady || !tg?.initData) return;
+  clearTimeout(cartSyncTimer);
+  cartSyncTimer = setTimeout(flushCartSync, 5000);
+}
+async function flushCartSync(){
+  clearTimeout(cartSyncTimer);
+  if (!tg?.initData) return;
+  const snap = cartSnapshot();
+  if (snap === cartLastSent) return;            // с прошлой отправки ничего не изменилось
+  try {
+    const r = await fetch('/api/cart/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg.initData },
+      body: JSON.stringify({ telegram_id: tg.initDataUnsafe?.user?.id || null, items: JSON.parse(snap) }),
+      keepalive: true                           // дойдёт, даже если приложение сворачивают
+    });
+    if (r.ok) cartLastSent = snap;
+  } catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushCartSync(); });
+
+async function restoreCart(){
+  try {
+    if (!tg?.initData || !PRODUCTS.length) return;   // каталог не загрузился — не трогаем сохранённую корзину
+    const r = await fetch('/api/cart/sync', { headers: { 'X-Telegram-Init-Data': tg.initData }, cache: 'no-store' });
+    if (!r.ok) return;
+    const saved = (await r.json()).items || [];
+    cartLastSent = JSON.stringify(saved.map(i => ({ id:i.id, name:i.name, size:i.size, qty:i.qty, price:i.price })));
+    if (cart.length || !saved.length) return;   // пользователь уже успел собрать корзину сам / сохранённой нет
+    const left = {};
+    const restored = [];
+    for (const it of saved){
+      const p = PRODUCTS.find(x => x.id === it.id);
+      if (!p) continue;                          // товар убрали из каталога
+      let size = it.size;
+      if (variantsOf(p)){ if (!variantsOf(p).some(v => v.name === size)) continue; }
+      else if (!(p.sizes || []).includes(size)) size = (p.sizes || [])[0];
+      const have = variantStock(p, size);
+      const key = variantsOf(p) ? p.id + '|' + size : String(p.id);
+      if (have != null && left[key] == null) left[key] = have;
+      const qty = left[key] == null ? it.qty : Math.min(it.qty, left[key]);
+      if (qty <= 0) continue;                    // нет в наличии
+      if (left[key] != null) left[key] -= qty;
+      restored.push({ id:p.id, name:p.name, price:p.price, size, swatch:p.swatch, images:p.images, image:p.image, qty });
+    }
+    if (restored.length){
+      cart = restored;
+      updateBadge();
+      showToast('Корзина восстановлена', 'cart');
+    }
+  } catch(e){
+  } finally {
+    cartSyncReady = true;
+    if (cartSnapshot() !== cartLastSent) scheduleCartSync();
+    // кнопка «Перейти в корзину» из напоминания открывает магазин с ?open=cart
+    try {
+      if (new URLSearchParams(location.search).get('open') === 'cart'){
+        renderCart(); loadLoyalty(); openSheet('cartSheet');
+      }
+    } catch(e){}
+  }
 }
 
 function renderCart(noAnim){
@@ -2743,8 +2911,7 @@ function renderCart(noAnim){
       it.qty++; renderCart(true); updateBadge();
     });
   }
-  updateCartTotals();
-  document.getElementById('checkoutBtn').disabled = cart.length===0;
+  updateCartTotals();        // он же включает/выключает «Оформить заказ» (пустая корзина, минимальная сумма)
 }
 
 function cartSubtotal(){
@@ -2772,6 +2939,13 @@ function updateCartTotals(){
   document.getElementById('cartPointsRow').style.display = loy.spend > 0 ? 'flex' : 'none';
   document.getElementById('cartPoints').textContent = '−' + fmt(loy.spendRub);
   setTotalDisplay('cartTotal', 'cartOld', 'cartNew', goods, total, loy.spend > 0);
+
+  // минимальная сумма заказа (считается по сумме товаров, до промокода и баллов — так же, как на сервере)
+  const minShort = (MIN_ORDER_AMOUNT > 0 && cart.length > 0) ? MIN_ORDER_AMOUNT - subtotal : 0;
+  const minHint = document.getElementById('cartMinHint');
+  minHint.classList.toggle('show', minShort > 0);
+  if (minShort > 0) minHint.textContent = `⚠️ Минимальная сумма заказа — ${fmt(MIN_ORDER_AMOUNT)}. Добавьте товаров еще на ${fmt(round2(minShort))}.`;
+  document.getElementById('checkoutBtn').disabled = cart.length === 0 || minShort > 0;
 
   // блок программы лояльности
   const block = document.getElementById('loyBlock');
@@ -3172,6 +3346,7 @@ function deliveryLine(d){
 
 document.getElementById('checkoutBtn').onclick = () => {
   if (cart.length===0) return;
+  if (MIN_ORDER_AMOUNT > 0 && cartSubtotal() < MIN_ORDER_AMOUNT){ updateCartTotals(); return; }
   document.getElementById('coError').textContent = '';
   renderCheckoutOpts();
   loadDistricts();         // актуальные районы и цены
@@ -3278,6 +3453,7 @@ async function submitOrder(){
     cart = [];
     appliedPromo = null;
     updateBadge();
+    flushCartSync();                    // заказ оформлен — сразу стираем брошенную корзину на сервере
     document.getElementById('coName').value = '';
     document.getElementById('coPhone').value = '';
     document.getElementById('coComment').value = '';
@@ -3357,7 +3533,7 @@ const footContact = document.getElementById('footContact');
 footContact.textContent = '@' + SHOP_CONTACT;
 footContact.onclick = openContact;
 let CHANNEL_URL = 'https://t.me/+omE97qV0gqczNDQy';   // канал с ассортиментом и новостями; сервер может переопределить через CHANNEL_URL
-let REVIEWS_URL = 'https://t.me/+JLZOziprvel1ODFi';   // канал с отзывами; сервер может переопределить через REVIEWS_URL
+let REVIEWS_URL = 'https://t.me/+XSPcb-8HZ1I1ZTFi';   // канал с отзывами; сервер может переопределить через REVIEWS_URL
 function openLink(url){ return function(e){ if (e) e.preventDefault(); if (tg?.openTelegramLink) tg.openTelegramLink(url); else window.open(url, '_blank'); }; }
 document.getElementById('footChannel').onclick = e => openLink(CHANNEL_URL)(e);
 document.getElementById('footReviews').onclick = e => openLink(REVIEWS_URL)(e);
@@ -3365,6 +3541,7 @@ fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
   if (c && c.contact){ SHOP_CONTACT = c.contact; footContact.textContent = '@' + SHOP_CONTACT; }
   if (c && c.channel_url) CHANNEL_URL = c.channel_url;
   if (c && c.reviews_url) REVIEWS_URL = c.reviews_url;
+  if (c && Number.isFinite(c.min_order_amount)) MIN_ORDER_AMOUNT = c.min_order_amount;
   if (c && Number.isFinite(c.delivery_fee)) DELIVERY_FEE = c.delivery_fee;
   if (c && Number.isFinite(c.free_delivery_from)) FREE_DELIVERY_FROM = c.free_delivery_from;
   if (c && Array.isArray(c.pickup_points) && c.pickup_points.length) PICKUP_POINTS = c.pickup_points;
@@ -3779,7 +3956,7 @@ fetch('products.json').then(r=>r.json()).then(data=>{
   skeletonGrid.style.display = 'none';
   grid.style.display = 'grid';
   grid.innerHTML = emptyStateHTML;
-});
+}).finally(() => { restoreCart(); openDeepLinkProduct(); });      // каталог загружен → восстанавливаем сохранённую корзину и включаем синхронизацию
 
 
 // --- Scroll header shadow ---
