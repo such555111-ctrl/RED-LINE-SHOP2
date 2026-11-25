@@ -605,6 +605,7 @@
     <button class="tab-btn" data-tab="orders">Заказы<span class="tab-badge" id="ordersBadge" style="display:none;"></span></button>
     <button class="tab-btn" data-tab="questions">Вопросы<span class="tab-badge" id="questionsBadge" style="display:none;"></span></button>
     <button class="tab-btn" data-tab="reviews">Отзывы<span class="tab-badge" id="reviewsBadge" style="display:none;"></span></button>
+    <button class="tab-btn" data-tab="requests">Пожелания<span class="tab-badge" id="requestsBadge" style="display:none;"></span></button>
     <button class="tab-btn" data-tab="promos">Промокоды</button>
     <button class="tab-btn" data-tab="announcements">Акции и объявления</button>
     <span class="tabs-break"></span>
@@ -613,6 +614,7 @@
     <button class="tab-btn" data-tab="top">Топ товаров</button>
     <button class="tab-btn" data-tab="ratings">Оценки</button>
     <button class="tab-btn" data-tab="districts">Районы</button>
+    <button class="tab-btn" data-tab="wheel">🎡 Колесо</button>
     <button class="tab-btn" data-tab="broadcast">📢 Рассылка</button>
     <button class="tab-btn" data-tab="bans">🚫 Черный список</button>
     <button class="tab-btn" data-tab="settings">⚙️ Настройки</button>
@@ -945,10 +947,11 @@ async function enterApp(){
   await loadOrders();
   await loadQuestions();
   await loadReviews();
+  loadRequests();                 // только счётчик новых на вкладке
   await loadPromos();
 }
 
-const TAB_TITLES = { products:'Товары', orders:'Заказы', questions:'Вопросы', reviews:'Отзывы', ratings:'Оценки товаров', promos:'Промокоды', announcements:'Акции и объявления', loyalty:'Баллы покупателей', sales:'Продажи товаров', top:'Топ товаров', districts:'Районы доставки', broadcast:'Рассылка', bans:'Черный список', settings:'Настройки магазина' };
+const TAB_TITLES = { products:'Товары', orders:'Заказы', questions:'Вопросы', reviews:'Отзывы', requests:'Пожелания по ассортименту', ratings:'Оценки товаров', promos:'Промокоды', announcements:'Акции и объявления', loyalty:'Баллы покупателей', sales:'Продажи товаров', top:'Топ товаров', districts:'Районы доставки', wheel:'Колесо удачи', broadcast:'Рассылка', bans:'Черный список', settings:'Настройки магазина' };
 
 document.querySelectorAll('.tab-btn').forEach(btn=>{
   btn.onclick = async () => {
@@ -969,6 +972,10 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     } else if (currentTab === 'reviews'){
       await loadReviews();
       renderReviews();
+    } else if (currentTab === 'requests'){
+      document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
+      await loadRequests();
+      if (currentTab === 'requests') renderRequests();
     } else if (currentTab === 'ratings'){
       document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
       try { await loadRatings(); } catch(e){ showToast(e.message); ratingsData = null; }
@@ -977,6 +984,10 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
       document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
       try { districts = await api('/api/admin/districts'); } catch(e){ showToast(e.message); districts = null; }
       if (currentTab === 'districts') renderDistricts();
+    } else if (currentTab === 'wheel'){
+      document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
+      try { await loadWheel(); } catch(e){ showToast(e.message); wheelData = null; }
+      if (currentTab === 'wheel') renderWheel();
     } else if (currentTab === 'top'){
       document.getElementById('list').innerHTML = '<div class="empty">Загрузка…</div>';
       try { topData = await api('/api/admin/top-products'); } catch(e){ showToast(e.message); topData = null; }
@@ -1226,7 +1237,9 @@ function renderOrders(){
       </div>
       <div class="order-items">${(o.items||[]).map(i=>(i.flavor ? `${i.name} — вкус: <b>${vEsc(i.flavor)}</b> × <b>${i.qty}</b>` : `${i.name} (${i.size||'—'}) × ${i.qty}`) + (i.profit != null ? ` <span class="muted">· закупка ${fmt(i.cost_price)} · прибыль ${fmt(i.unit_profit)}/шт. = <b style="color:${i.profit < 0 ? 'var(--danger)' : 'var(--lime)'};">${fmt(i.profit)}</b></span>` : ` <span class="muted">· закупка не указана</span>`)).join('<br>')}</div>
       ${o.delivery ? `<div class="card-sub" style="color:var(--text);line-height:1.7;">${o.delivery.mode==='delivery' ? '🚚 Доставка: '+(o.delivery.district ? o.delivery.district+', ' : '')+(o.delivery.address||'—')+' (+'+fmt(o.delivery.fee||0)+')'+(o.delivery.payment_method ? '<br>💳 '+({prepay:'Предоплата',courier:'Оплата курьеру по договорённости'}[o.delivery.payment_method]||o.delivery.payment_method) : '') : '📍 Самовывоз: '+(o.delivery.point||'—')}<br>${o.delivery.asap ? '⚡ Как можно скорее' : '🕒 '+(o.delivery.date||'').split('-').reverse().slice(0,2).join('.')+' в '+(o.delivery.time||'')}</div>` : ''}
-      ${o.discount ? `<div class="card-sub">Промокод: ${o.promo_code} (−${fmt(o.discount)}) · Сумма товаров: ${fmt(o.subtotal)}</div>` : ''}
+      ${o.discount ? `<div class="card-sub">${o.promo_code ? 'Промокод: ' + escR(o.promo_code) : 'Купон колеса: ' + escR((o.coupon && o.coupon.title) || '')} (−${fmt(o.discount)}) · Сумма товаров: ${fmt(o.subtotal)}</div>` : ''}
+      ${o.coupon && !o.discount ? `<div class="card-sub">🎡 Купон колеса: ${escR(o.coupon.title || '')}${o.coupon_applied === false ? ' (возвращён покупателю)' : ''}</div>` : ''}
+      ${o.gift ? `<div class="card-sub">🎁 Подарок к заказу: <b>${escR(o.gift)}</b></div>` : ''}
       <div class="card-sub">Итого: ${fmt(o.total)}</div>
       <div class="card-sub">Общая прибыль по заказу: <b style="color:${o.profit_total < 0 ? 'var(--danger)' : 'var(--lime)'};">${fmt(o.profit_total)}</b>${o.profit_complete ? '' : ' <span class="muted">(без товаров с неуказанной закупкой)</span>'}</div>
       <div class="order-contact">
@@ -1843,6 +1856,191 @@ function renderSettings(){
   };
 }
 
+// --- Колесо удачи ---------------------------------------------------
+
+let wheelData = null;       // { prizes, settings, stats }
+let wheelHistory = [];
+const WHEEL_KINDS = { percent:'Скидка, %', free_delivery:'Бесплатная доставка', gift:'Подарок', retry:'Попробуйте снова' };
+const WHEEL_COUPON_ST = { active:'🟢 активен', used:'✅ использован', expired:'⚪ истёк' };
+
+async function loadWheel(){
+  const [w, h] = await Promise.all([api('/api/admin/wheel'), api('/api/admin/wheel/history')]);
+  wheelData = w;
+  wheelHistory = h;
+}
+
+function wheelFieldsHTML(p){
+  return `
+    <div class="msg-row" style="margin-top:0;">
+      <input type="text" data-f="title" value="${escR(p.title)}" maxlength="60" placeholder="Название на колесе">
+    </div>
+    <div class="msg-row" style="margin-top:8px;">
+      <select class="order-status-select" data-f="kind" aria-label="Тип приза">${Object.entries(WHEEL_KINDS).map(([k,t]) => `<option value="${k}"${k===p.kind?' selected':''}>${t}</option>`).join('')}</select>
+      <input type="number" data-f="value" data-for="percent" value="${p.value || ''}" min="1" max="100" step="1" inputmode="numeric" placeholder="%" style="max-width:80px;" aria-label="Процент скидки">
+      <input type="number" data-f="weight" value="${p.weight}" min="0" max="100000" step="1" inputmode="numeric" placeholder="Вес" style="max-width:100px;" aria-label="Вес (шанс)">
+    </div>
+    <div class="msg-row" data-for="gift" style="margin-top:8px;">
+      <input type="text" data-f="gift_text" value="${escR(p.gift_text || '')}" maxlength="120" placeholder="Что за подарок (увидит покупатель и менеджер)">
+    </div>
+    <div class="msg-row" data-for="retry" style="margin-top:8px;">
+      <select class="order-status-select" data-f="refund_spin" aria-label="Возврат попытки">
+        <option value="0"${p.refund_spin?'':' selected'}>Попытка не возвращается</option>
+        <option value="1"${p.refund_spin?' selected':''}>Попытка возвращается (прокрутить ещё раз)</option>
+      </select>
+    </div>`;
+}
+
+function wheelSyncKind(card){
+  const k = card.querySelector('[data-f="kind"]').value;
+  card.querySelectorAll('[data-for]').forEach(el => { el.style.display = el.dataset.for === k ? '' : 'none'; });
+}
+
+function wheelReadCard(card){
+  const g = f => card.querySelector(`[data-f="${f}"]`);
+  return {
+    title: g('title').value, kind: g('kind').value, value: g('value').value, weight: g('weight').value,
+    gift_text: g('gift_text').value, refund_spin: g('refund_spin').value === '1',
+  };
+}
+
+function wheelWho(h){
+  const nm = h.name ? escR(h.name) : '';
+  return (nm || '—') + (h.username ? ` @${escR(h.username)}` : '') + ` · <span class="muted">${h.telegram_id}</span>`;
+}
+
+function renderWheel(){
+  const list = document.getElementById('list');
+  const countLabel = document.getElementById('countLabel');
+  if (!wheelData){ countLabel.textContent = ''; list.innerHTML = '<div class="empty">Не удалось загрузить данные.</div>'; return; }
+  const { prizes, settings: st, stats } = wheelData;
+  const totalW = prizes.filter(p => p.active && p.weight > 0).reduce((s, p) => s + p.weight, 0);
+  countLabel.textContent = `призов: ${prizes.length} · прокруток: ${stats.spins}`;
+
+  list.innerHTML = `
+    <div class="loy-card">
+      <div class="card-title">Настройки колеса</div>
+      <div class="card-sub">Попытка начисляется за каждый принятый заказ (статусы «Принят», «Передан курьеру», «Выполнен») на сумму к оплате не меньше указанной — один раз за заказ. При отклонении или отмене заказа попытка снимается. Выигрыш определяет только сервер.</div>
+      <div class="card-sub">Прокруток всего: <b>${stats.spins}</b> · попыток у покупателей: <b>${stats.spins_available}</b> · купонов активных: <b>${stats.coupons_active}</b>, использовано: <b>${stats.coupons_used}</b></div>
+      <label for="whEnabled">Колесо</label>
+      <select class="order-status-select" id="whEnabled"><option value="1"${st.enabled?' selected':''}>Включено</option><option value="0"${st.enabled?'':' selected'}>Выключено (попытки не начисляются, крутить нельзя)</option></select>
+      <label for="whMin">Заказ от (₽) для одной попытки</label>
+      <input type="number" id="whMin" min="0" max="1000000" step="1" inputmode="numeric" value="${st.min_order}">
+      <label for="whDays">Срок действия купона (дней, 0 — бессрочно)</label>
+      <input type="number" id="whDays" min="0" max="3650" step="1" inputmode="numeric" value="${st.coupon_days}">
+      <div class="error" id="whStError"></div>
+      <button class="btn" id="whStSave" style="width:100%;margin-top:12px;">Сохранить настройки</button>
+    </div>
+
+    <div class="loy-card">
+      <div class="card-title" style="margin-bottom:10px;">Новый приз</div>
+      <div id="whNew">${wheelFieldsHTML({ title:'', kind:'percent', value:10, gift_text:'', weight:10, refund_spin:false })}</div>
+      <div class="error" id="whNewError"></div>
+      <button class="btn" id="whAdd" style="width:100%;margin-top:12px;">Добавить приз</button>
+    </div>
+    <div class="card-sub" style="margin:0 0 12px;">Шанс приза = его вес ÷ сумма весов активных призов (сейчас сумма: <b>${totalW}</b>). Вес 0 или выключенный приз на колесе не показывается и не выпадает. Скидка действует на сумму товаров, нельзя совмещать с промокодом; подарок менеджер видит в заказе. «Попробуйте снова» — приз без купона.</div>
+
+    ${prizes.length ? prizes.map(p => `
+      <div class="loy-card" data-pid="${p.id}">
+        ${wheelFieldsHTML(p)}
+        <div class="loy-actions" style="margin-top:10px;">
+          <button class="btn-outline" data-act="toggle">${p.active ? 'Выключить' : 'Включить'}</button>
+          <button class="btn" data-act="save">Сохранить</button>
+          <button class="btn-outline" data-act="del">Удалить</button>
+        </div>
+        <div class="card-sub" style="margin-top:8px;">${p.active ? '🟢 Активен' : '⚪ Выключен'} · шанс: <b>${p.chance}%</b> · выпадал: ${p.wins} раз(а)</div>
+      </div>`).join('') : '<div class="empty">Призов пока нет — добавьте первый.</div>'}
+
+    <div class="loy-card">
+      <div class="card-title">Попытки клиента вручную</div>
+      <div class="card-sub">Например, компенсация или подарок постоянному клиенту.</div>
+      <div class="msg-row" style="margin-top:8px;">
+        <input type="number" id="whTg" inputmode="numeric" placeholder="Telegram ID">
+        <input type="number" id="whAmount" min="0" max="1000" step="1" inputmode="numeric" placeholder="Кол-во" style="max-width:100px;">
+      </div>
+      <div class="loy-actions" style="margin-top:10px;">
+        <button class="btn" data-spin-act="add">Начислить</button>
+        <button class="btn-outline" data-spin-act="subtract">Списать</button>
+        <button class="btn-outline" data-spin-act="set">Установить</button>
+      </div>
+    </div>
+
+    <div class="card-title" style="margin:18px 0 8px;">Последние прокрутки</div>
+    ${wheelHistory.length ? wheelHistory.map(h => `
+      <div class="loy-card">
+        <div class="card-title" style="font-size:14px;">${escR(h.title)}</div>
+        <div class="card-sub">${wheelWho(h)}</div>
+        <div class="card-sub">${h.created_at ? new Date(h.created_at).toLocaleString('ru-RU') : ''}${h.coupon_code ? ` · купон ${escR(h.coupon_code)} — ${WHEEL_COUPON_ST[h.coupon_status] || ''}${h.order_id ? ` (заказ RL-${h.order_id})` : ''}` : ''}</div>
+      </div>`).join('') : '<div class="empty">Прокруток пока не было.</div>'}`;
+
+  const newCard = document.getElementById('whNew');
+  wheelSyncKind(newCard);
+  newCard.querySelector('[data-f="kind"]').onchange = () => wheelSyncKind(newCard);
+
+  document.getElementById('whStSave').onclick = async () => {
+    const btn = document.getElementById('whStSave'), err = document.getElementById('whStError');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      const res = await api('/api/admin/wheel/settings', { method:'PUT', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ enabled: document.getElementById('whEnabled').value === '1',
+          min_order: document.getElementById('whMin').value, coupon_days: document.getElementById('whDays').value }) });
+      wheelData.settings = res.settings;
+      showToast('Настройки сохранены');
+    } catch(e){ err.textContent = e.message; }
+    finally { btn.disabled = false; }
+  };
+
+  document.getElementById('whAdd').onclick = async () => {
+    const err = document.getElementById('whNewError');
+    err.textContent = '';
+    try {
+      const res = await api('/api/admin/wheel/prizes', { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify(wheelReadCard(newCard)) });
+      wheelData.prizes = res.prizes;
+      renderWheel();
+      showToast('Приз добавлен');
+    } catch(e){ err.textContent = e.message; }
+  };
+
+  list.querySelectorAll('[data-pid]').forEach(card => {
+    const id = Number(card.dataset.pid);
+    wheelSyncKind(card);
+    card.querySelector('[data-f="kind"]').onchange = () => wheelSyncKind(card);
+    const put = async (body, msg) => {
+      try {
+        const res = await api(`/api/admin/wheel/prizes/${id}`, { method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
+        wheelData.prizes = res.prizes;
+        renderWheel();
+        showToast(msg || 'Сохранено');
+      } catch(e){ showToast(e.message); }
+    };
+    card.querySelector('[data-act="save"]').onclick = () => put(wheelReadCard(card));
+    card.querySelector('[data-act="toggle"]').onclick = () => {
+      const cur = wheelData.prizes.find(x => x.id === id);
+      put({ active: !cur.active }, cur.active ? 'Приз выключен' : 'Приз включён');
+    };
+    card.querySelector('[data-act="del"]').onclick = async () => {
+      if (!confirm('Удалить приз? Уже выданные купоны и история сохранятся.')) return;
+      try {
+        const res = await api(`/api/admin/wheel/prizes/${id}`, { method:'DELETE' });
+        wheelData.prizes = res.prizes;
+        renderWheel();
+        showToast('Приз удалён');
+      } catch(e){ showToast(e.message); }
+    };
+  });
+
+  list.querySelectorAll('[data-spin-act]').forEach(btn => btn.onclick = async () => {
+    const tgId = document.getElementById('whTg').value.trim(), amount = document.getElementById('whAmount').value.trim();
+    if (!/^\d+$/.test(tgId) || amount === ''){ showToast('Укажите Telegram ID и количество'); return; }
+    try {
+      const r = await api(`/api/admin/wheel/spins/${tgId}`, { method:'POST', headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify({ action: btn.dataset.spinAct, amount }) });
+      showToast(`Попыток: было ${r.old}, стало ${r.new}`);
+    } catch(e){ showToast(e.message); }
+  });
+}
+
 // --- Рассылка ------------------------------------------------------
 
 let bcInfo = null;          // { total_users, active_users, job }
@@ -2035,6 +2233,96 @@ async function deleteReview(id){
     refreshReviewsBadge();
     renderReviews();
     showToast('Отзыв удалён');
+  } catch(e){
+    showToast(e.message);
+  }
+}
+
+// --- Пожелания по ассортименту («Чего не хватает в наличии?») ---------
+
+let productRequests = [];
+const REQ_STATUS = { new:'Новое', seen:'Просмотрено', done:'Добавили в ассортимент', rejected:'Отклонено' };
+const REQ_BADGE  = { new:'new', seen:'contacted', done:'done', rejected:'rejected' };
+
+function refreshRequestsBadge(){
+  const badge = document.getElementById('requestsBadge');
+  const n = productRequests.filter(r => r.status === 'new').length;
+  if (n > 0){ badge.style.display = 'inline-block'; badge.textContent = n; }
+  else badge.style.display = 'none';
+}
+
+async function loadRequests(){
+  try {
+    productRequests = await api('/api/admin/product-requests');
+  } catch(e){
+    productRequests = [];
+    showToast(e.message);
+  }
+  refreshRequestsBadge();
+}
+
+function renderRequests(){
+  const fresh = productRequests.filter(r => r.status === 'new').length;
+  document.getElementById('countLabel').textContent = productRequests.length
+    ? `${productRequests.length} пожеланий` + (fresh ? ` · новых: ${fresh}` : '') : '';
+  const list = document.getElementById('list');
+  if (productRequests.length === 0){
+    list.innerHTML = '<div class="empty">Пока нет пожеланий от покупателей.</div>';
+    return;
+  }
+  list.innerHTML = productRequests.map(r => {
+    const who = r.username
+      ? `<a href="https://t.me/${escR(r.username)}" target="_blank" rel="noopener" style="color:inherit;">@${escR(r.username)}</a> · `
+      : '';
+    const opts = Object.keys(REQ_STATUS).map(k => `<option value="${k}"${k === r.status ? ' selected' : ''}>${REQ_STATUS[k]}</option>`).join('');
+    return `
+    <div class="order-card">
+      <div class="order-head">
+        <div>
+          <div class="order-id">${escR(r.author_name)}</div>
+          <div class="order-date">${new Date(r.created_at).toLocaleString('ru-RU')} · ${who}ID ${escR(r.telegram_id)}</div>
+        </div>
+        <span class="status-badge status-${REQ_BADGE[r.status] || 'new'}">${REQ_STATUS[r.status] || escR(r.status)}</span>
+      </div>
+      <div class="order-comment" style="white-space:pre-wrap;overflow-wrap:anywhere;">${escR(r.text)}</div>
+      <div class="card-actions" style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <select class="order-status-select" data-req-status="${r.id}" aria-label="Статус">${opts}</select>
+        <button class="btn-danger" data-req-del="${r.id}">Удалить</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-req-status]').forEach(sel => {
+    sel.onchange = () => setRequestStatus(Number(sel.dataset.reqStatus), sel.value);
+  });
+  list.querySelectorAll('[data-req-del]').forEach(btn => {
+    btn.onclick = () => deleteRequest(Number(btn.dataset.reqDel));
+  });
+}
+
+async function setRequestStatus(id, status){
+  try {
+    const upd = await api(`/api/admin/product-requests/${id}`, {
+      method:'PUT', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ status })
+    });
+    productRequests = productRequests.map(r => r.id === id ? upd : r);
+    refreshRequestsBadge();
+    renderRequests();
+  } catch(e){
+    showToast(e.message);
+    renderRequests();
+  }
+}
+
+async function deleteRequest(id){
+  const r = productRequests.find(x => x.id === id);
+  if (!confirm(`Удалить пожелание${r ? ' от «' + r.author_name + '»' : ''}?`)) return;
+  try {
+    await api(`/api/admin/product-requests/${id}`, { method:'DELETE' });
+    productRequests = productRequests.filter(x => x.id !== id);
+    refreshRequestsBadge();
+    renderRequests();
+    showToast('Пожелание удалено');
   } catch(e){
     showToast(e.message);
   }

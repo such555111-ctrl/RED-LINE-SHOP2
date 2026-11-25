@@ -11,6 +11,8 @@ import time
 import hmac
 import hashlib
 import gzip
+import random
+import secrets
 from collections import OrderedDict
 from urllib.parse import parse_qsl, quote
 from datetime import datetime, timedelta, timezone
@@ -21,7 +23,8 @@ import telebot
 from telebot import types
 
 from sqlalchemy import (create_engine, Column, Integer, BigInteger, String, Text,
-                        Boolean, DateTime, CheckConstraint, UniqueConstraint, LargeBinary, Float, JSON, func)
+                        Boolean, DateTime, CheckConstraint, UniqueConstraint, LargeBinary, Float, JSON, Index, func, text as text_sql,
+                        update, or_, inspect as sa_inspect)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import declarative_base, sessionmaker, scoped_session
@@ -278,6 +281,8 @@ class LoyaltyUser(Base):
     telegram_id    = Column(BigInteger, nullable=False, unique=True, index=True)
     points_balance = Column(Integer, nullable=False, default=0)
     total_spent    = Column(Float, nullable=False, default=0)
+    # попытки колеса удачи (начисляются за оплаченные заказы, списываются атомарно при прокрутке)
+    spin_count     = Column(Integer, nullable=False, default=0, server_default="0")
     created_at     = Column(DateTime(timezone=True), nullable=False,
                             default=lambda: datetime.now(timezone.utc))
 
@@ -371,6 +376,109 @@ class BannedUser(Base):
                          default=lambda: datetime.now(timezone.utc))
 
 
+REQUEST_MAX_TEXT = 300                 # «Чего не хватает в наличии?»: максимум символов в пожелании
+REQUEST_COOLDOWN = 10 * 60             # не чаще одного пожелания в 10 минут от одного пользователя (сек)
+REQUEST_STATUSES = ("new", "seen", "done", "rejected")   # новое / просмотрено / добавили в ассортимент / отклонено
+
+
+class ProductRequest(Base):
+    """Пожелание покупателя по ассортименту («Чего не хватает в наличии?»).
+    Таблица product_requests создаётся автоматически при запуске (см. также 001_product_requests.sql)."""
+    __tablename__ = "product_requests"
+    __table_args__ = (
+        CheckConstraint("status IN ('new','seen','done','rejected')", name="ck_product_requests_status"),
+        Index("ix_product_requests_user_created", "telegram_id", "created_at"),
+    )
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, index=True)     # автор (из подписанного initData)
+    username    = Column(String(64))                                  # @username, если он есть
+    author_name = Column(String(64), nullable=False)                 # имя в Telegram
+    text        = Column(String(REQUEST_MAX_TEXT), nullable=False)
+    status      = Column(String(16), nullable=False, default="new", index=True)
+    created_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc), index=True)
+
+    def to_admin(self):
+        return {
+            "id": self.id,
+            "telegram_id": self.telegram_id,
+            "username": self.username,
+            "author_name": self.author_name,
+            "text": self.text,
+            "status": self.status,
+            "created_at": _iso(self.created_at),
+        }
+
+
+SPIN_KINDS = ("percent", "free_delivery", "gift", "retry")   # скидка % / бесплатная доставка / подарок / «Попробуйте снова»
+
+
+class SpinPrize(Base):
+    """Приз колеса удачи. Шанс = weight / сумма weight всех активных призов (вес 0 — приз не выпадает).
+    Таблица spin_prizes создаётся автоматически; управление — в админке, вкладка «Колесо»."""
+    __tablename__ = "spin_prizes"
+    __table_args__ = (
+        CheckConstraint("kind IN ('percent','free_delivery','gift','retry')", name="ck_spin_prizes_kind"),
+        CheckConstraint("weight >= 0", name="ck_spin_prizes_weight"),
+    )
+    id          = Column(Integer, primary_key=True)
+    title       = Column(String(60), nullable=False)
+    kind        = Column(String(16), nullable=False)
+    value       = Column(Integer, nullable=False, default=0)          # процент скидки (для kind=percent)
+    gift_text   = Column(String(120))                                  # что за подарок (для kind=gift)
+    weight      = Column(Integer, nullable=False, default=10)
+    active      = Column(Boolean, nullable=False, default=True, index=True)
+    refund_spin = Column(Boolean, nullable=False, default=False)      # для kind=retry: вернуть попытку
+    sort        = Column(Integer, nullable=False, default=0)
+    created_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc))
+
+
+class SpinCoupon(Base):
+    """Купон, выданный как выигрыш на колесе. Хранит снимок приза (название, процент), чтобы правки
+    и удаление приза не меняли уже выданные купоны. Таблица spin_coupons создаётся автоматически."""
+    __tablename__ = "spin_coupons"
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, index=True)
+    prize_id    = Column(Integer)
+    kind        = Column(String(16), nullable=False)
+    value       = Column(Integer, nullable=False, default=0)
+    title       = Column(String(120), nullable=False)
+    gift_text   = Column(String(120))
+    code        = Column(String(16), nullable=False, unique=True)
+    status      = Column(String(12), nullable=False, default="active", index=True)   # active | used
+    created_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc))
+    expires_at  = Column(DateTime(timezone=True))
+    used_at     = Column(DateTime(timezone=True))
+    order_id    = Column(Integer)
+
+
+class SpinHistory(Base):
+    """Журнал прокруток (в том числе «Попробуйте снова», у которых нет купона)."""
+    __tablename__ = "spin_history"
+    id          = Column(Integer, primary_key=True)
+    telegram_id = Column(BigInteger, nullable=False, index=True)
+    prize_id    = Column(Integer, index=True)
+    title       = Column(String(120), nullable=False)
+    kind        = Column(String(16), nullable=False)
+    coupon_id   = Column(Integer)
+    created_at  = Column(DateTime(timezone=True), nullable=False, index=True,
+                         default=lambda: datetime.now(timezone.utc))
+
+
+class SpinGrant(Base):
+    """Начисленная за заказ попытка. Уникальный order_id в базе гарантирует: за один заказ попытка
+    начисляется один раз, сколько бы раз ни менялся его статус. revoked — попытка снята при отмене заказа."""
+    __tablename__ = "spin_grants"
+    id          = Column(Integer, primary_key=True)
+    order_id    = Column(Integer, nullable=False, unique=True)
+    telegram_id = Column(BigInteger, nullable=False, index=True)
+    revoked     = Column(Boolean, nullable=False, default=False)
+    created_at  = Column(DateTime(timezone=True), nullable=False,
+                         default=lambda: datetime.now(timezone.utc))
+
+
 # Отдельная фабрика сессий для данных магазина (не мешает сессиям отзывов).
 DocSession = sessionmaker(bind=engine, expire_on_commit=False)
 
@@ -378,6 +486,26 @@ try:
     Base.metadata.create_all(engine)       # создаст все таблицы, если их ещё нет
 except Exception:
     log.exception("Не удалось подключиться к базе — проверьте DATABASE_URL")
+
+
+def _ensure_spin_column():
+    """create_all не добавляет колонки в уже существующие таблицы, поэтому spin_count в loyalty_users
+    добавляем сами (один раз, безопасно при повторном запуске). Вручную: 003_spin_wheel.sql."""
+    try:
+        cols = {c["name"] for c in sa_inspect(engine).get_columns("loyalty_users")}
+        if "spin_count" in cols:
+            return
+        with engine.begin() as conn:
+            if engine.dialect.name == "postgresql":
+                conn.execute(text_sql("ALTER TABLE loyalty_users ADD COLUMN IF NOT EXISTS spin_count INTEGER NOT NULL DEFAULT 0"))
+            else:
+                conn.execute(text_sql("ALTER TABLE loyalty_users ADD COLUMN spin_count INTEGER NOT NULL DEFAULT 0"))
+        log.info("В loyalty_users добавлена колонка spin_count")
+    except Exception:
+        log.exception("Не удалось добавить колонку spin_count в loyalty_users")
+
+
+_ensure_spin_column()
 
 
 def _get_or_create_loyalty(db, tg_id, lock=False):
@@ -1412,12 +1540,26 @@ def apply_order_status(o, target):
             return "У клиента не хватает баллов, чтобы возобновить заказ"
         spend_acquired = True
         o["loyalty_applied"] = True
+    # купон колеса удачи: при возобновлении отменённого заказа снова занимаем его
+    coupon_id = (o.get("coupon") or {}).get("id")
+    coupon_acquired = False
+    if want_spend and coupon_id and tg and not o.get("coupon_applied"):
+        if not coupon_reserve(coupon_id, tg, o.get("id"), check_expiry=False):
+            if spend_acquired:
+                loyalty_revert(tg, spend, 0, 0, f"Возврат баллов, заказ RL-{o.get('id')}")
+                o["loyalty_applied"] = False
+            return "Купон этого заказа уже использован в другом заказе — возобновить заказ нельзя"
+        coupon_acquired = True
+        o["coupon_applied"] = True
     if want_hold and not have_stock:
         err = reserve_stock(items)
         if err:
             if spend_acquired:
                 loyalty_revert(tg, spend, 0, 0, f"Возврат баллов, заказ RL-{o.get('id')}")
                 o["loyalty_applied"] = False
+            if coupon_acquired:
+                coupon_release(coupon_id)
+                o["coupon_applied"] = False
             return err
         o["stock_deducted"] = True
 
@@ -1435,7 +1577,22 @@ def apply_order_status(o, target):
         if not want_spend and o.get("loyalty_applied"):
             loyalty_revert(tg, spend, 0, 0, f"Возврат баллов, заказ RL-{o.get('id')}")
             o["loyalty_applied"] = False
+    # отклонён / отменён — купон колеса возвращается покупателю
+    if not want_spend and coupon_id and o.get("coupon_applied"):
+        coupon_release(coupon_id)
+        o["coupon_applied"] = False
     o["status"] = target
+    # колесо удачи: попытка за оплаченный (принятый) заказ — один раз на заказ; при отмене снимается
+    if tg:
+        try:
+            if want_hold:
+                if spin_grant_for_order(o):
+                    o["spin_credited"] = True
+                    notify_spin_granted(tg, o.get("id"))
+            elif not want_hold and spin_revoke_for_order(o):
+                o["spin_credited"] = False
+        except Exception:
+            log.exception("Колесо удачи: не удалось обработать попытку за заказ RL-%s", o.get("id"))
     return None
 
 
@@ -3003,10 +3160,39 @@ def create_order():
             abort(400, description=promo_err)
         discount = compute_promo_discount(promo, subtotal)
 
+    # --- купон колеса удачи (хранится на сервере, принадлежит подписанному Telegram-аккаунту) ---
+    coupon = None
+    gift = None
+    coupon_id_raw = data.get("coupon_id")
+    if coupon_id_raw not in (None, ""):
+        if promo_code_raw:
+            abort(400, description="Купон нельзя совместить с промокодом — выберите что-то одно")
+        signed = verify_telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+        if signed is None:
+            abort(401, description="Не удалось подтвердить Telegram-аккаунт. Откройте магазин из Telegram заново.")
+        if customer_chat_id and customer_chat_id != signed["id"]:
+            abort(403, description="Купон принадлежит другому аккаунту")
+        customer_chat_id = signed["id"]
+        try:
+            coupon_id = int(coupon_id_raw)
+        except (TypeError, ValueError):
+            abort(400, description="Некорректный купон")
+        coupon, coupon_err = coupon_lookup(coupon_id, customer_chat_id)
+        if coupon_err:
+            abort(400, description=coupon_err)
+        if coupon["kind"] == "free_delivery" and delivery["mode"] != "delivery":
+            abort(400, description="Купон на бесплатную доставку действует только при доставке")
+        if coupon["kind"] == "percent":
+            discount = compute_promo_discount({"type": "percent", "value": coupon["value"]}, subtotal)
+        elif coupon["kind"] == "gift":
+            gift = coupon.get("gift_text") or coupon["title"]
+
     # --- баллы: проверяем до любых списаний ---
     goods_total = subtotal - discount                       # сумма корзины с учётом промокода
     if delivery["mode"] == "delivery":
         delivery["fee"] = delivery_fee_for(goods_total, delivery.get("district_fee"))   # цена района; бесплатно от FREE_DELIVERY_FROM
+        if coupon and coupon["kind"] == "free_delivery":
+            delivery["fee"] = 0                             # купон колеса: бесплатная доставка
     points_to_spend = parse_points(data.get("points_to_spend"))
     if points_to_spend:
         if not customer_chat_id:
@@ -3032,14 +3218,28 @@ def create_order():
     if stock_err:
         abort(400, description=stock_err)
 
+    orders = load_orders()
+    new_id = (max([o.get("id", 0) for o in orders], default=0) + 1)
+
+    # купон занимаем атомарно (UPDATE ... WHERE status='active'): один купон — один заказ
+    coupon_reserved = False
+    if coupon:
+        if not coupon_reserve(coupon["id"], customer_chat_id, new_id):
+            abort(400, description="Купон уже использован или срок его действия истёк")
+        coupon_reserved = True
+
     new_balance = None
     if customer_chat_id:
         try:
             # баллы к оплате резервируем сразу, кешбэк начислится при принятии заказа
             new_balance = loyalty_apply(customer_chat_id, points_to_spend, 0, 0, "Оплата баллами нового заказа")
         except ValueError:
+            if coupon_reserved:
+                coupon_release(coupon["id"])
             abort(400, description="Недостаточно баллов на балансе")
         except Exception:
+            if coupon_reserved:
+                coupon_release(coupon["id"])
             log.exception("Не удалось обновить баланс баллов")
             return jsonify({"error": "Не удалось списать баллы, попробуйте ещё раз"}), 500
 
@@ -3051,8 +3251,6 @@ def create_order():
         except (TypeError, ValueError):
             it["cost_price"] = None
 
-    orders = load_orders()
-    new_id = (max([o.get("id", 0) for o in orders], default=0) + 1)
     order = {
         "id": new_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -3077,6 +3275,12 @@ def create_order():
         "points_discount": points_discount,
         "cashback": cashback,
         "loyalty_applied": bool(customer_chat_id),
+        "coupon": ({"id": coupon["id"], "code": coupon["code"], "kind": coupon["kind"],
+                    "value": coupon["value"], "title": coupon["title"], "gift_text": coupon.get("gift_text")}
+                   if coupon else None),
+        "coupon_applied": bool(coupon),
+        "gift": gift,
+        "spin_credited": False,
         "messages": [],
     }
     orders.append(order)
@@ -3115,11 +3319,20 @@ def create_order():
                     f"Кешбэк после подтверждения: {cashback} б. ({fmt_price(cashback * POINT_VALUE)})\n")
 
     discount_line = ""
-    if discount > 0:
+    if discount > 0 and promo:
         discount_line = (
             f"Сумма товаров: {fmt_price(subtotal)}\n"
             f"Промокод: {promo.get('code')} (−{fmt_price(discount)})\n"
         )
+    elif discount > 0 and coupon:
+        discount_line = (
+            f"Сумма товаров: {fmt_price(subtotal)}\n"
+            f"Купон колеса: {coupon['title']} (−{fmt_price(discount)})\n"
+        )
+    elif coupon:
+        discount_line = f"Купон колеса: {coupon['title']}\n"
+    if gift:
+        discount_line += f"🎁 Подарок: {gift}\n"
 
     if customer_chat_id:
         try:
@@ -3308,6 +3521,131 @@ def create_question():
             log.warning("Не удалось уведомить администратора %s: %s", admin_id, e)
 
     return jsonify({"ok": True, "question_id": new_id}), 201
+
+
+# --- «Чего не хватает в наличии?»: пожелания по ассортименту ---------------------------------------
+
+@app.route("/api/product-requests", methods=["POST"])
+def create_product_request():
+    user = require_tg_user()                      # автор — только из подписанного initData
+    data = request.get_json(force=True, silent=True) or {}
+    raw = data.get("text")
+    text = raw.replace("\r\n", "\n").strip() if isinstance(raw, str) else ""
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    if not text:
+        abort(400, description="Напишите, чего не хватает в наличии")
+    if len(text) > REQUEST_MAX_TEXT:
+        abort(400, description=f"Слишком длинное сообщение (максимум {REQUEST_MAX_TEXT} символов)")
+
+    tg_id = user["id"]
+    name = _tg_display_name(user)
+    username = re.sub(r"[^A-Za-z0-9_]", "", str(user.get("username") or ""))[:64] or None
+
+    db = SessionLocal()
+    try:
+        with DATA_LOCK:
+            if engine.dialect.name == "postgresql":      # несколько воркеров: лимит проверяем под блокировкой на пользователя
+                db.execute(text_sql("SELECT pg_advisory_xact_lock(:k)"), {"k": tg_id})
+            now = datetime.now(timezone.utc)
+            last = (db.query(func.max(ProductRequest.created_at))
+                    .filter(ProductRequest.telegram_id == tg_id).scalar())
+            if last is not None:
+                if last.tzinfo is None:                   # SQLite отдаёт время без пояса
+                    last = last.replace(tzinfo=timezone.utc)
+                wait = REQUEST_COOLDOWN - (now - last).total_seconds()
+                if wait > 0:
+                    retry = int(math.ceil(wait))
+                    resp = jsonify({
+                        "error": f"Пожелания можно отправлять раз в {REQUEST_COOLDOWN // 60} минут. "
+                                 f"Попробуйте через {retry // 60}:{retry % 60:02d}",
+                        "retry_after": retry,
+                    })
+                    resp.status_code = 429
+                    resp.headers["Retry-After"] = str(retry)
+                    db.rollback()
+                    return resp
+            row = ProductRequest(telegram_id=tg_id, username=username, author_name=name,
+                                 text=text, status="new", created_at=now)
+            db.add(row)
+            db.commit()
+            req_id, created = row.id, row.created_at
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        log.exception("Не удалось сохранить пожелание")
+        return jsonify({"error": "Не удалось отправить. Попробуйте позже"}), 500
+
+    who = f"{name} (@{username})" if username else name
+    admin_text = (
+        "🛒 Пожелание по ассортименту\n"
+        f"От: {who}, ID {tg_id}\n"
+        f"Дата: {created.astimezone(timezone(timedelta(hours=7))).strftime('%d.%m.%Y %H:%M')} (Абакан)\n\n"
+        f"{text}\n\n"
+        "Все пожелания — в панели администратора, вкладка «Пожелания»."
+    )
+    for admin_id in ADMIN_CHAT_IDS:
+        try:
+            bot.send_message(admin_id, admin_text)
+        except Exception as e:
+            log.warning("Не удалось уведомить администратора %s: %s", admin_id, e)
+    return jsonify({"ok": True, "id": req_id}), 201
+
+
+@app.route("/api/admin/product-requests", methods=["GET"])
+def admin_get_product_requests():
+    require_admin()
+    db = SessionLocal()
+    try:
+        items = (db.query(ProductRequest)
+                 .order_by(ProductRequest.created_at.desc(), ProductRequest.id.desc())
+                 .limit(1000).all())
+        return jsonify([r.to_admin() for r in items])
+    except Exception:
+        log.exception("Не удалось загрузить пожелания")
+        return jsonify({"error": "Не удалось загрузить пожелания"}), 500
+
+
+@app.route("/api/admin/product-requests/<int:rid>", methods=["PUT"])
+def admin_update_product_request(rid):
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    status = data.get("status")
+    if status not in REQUEST_STATUSES:
+        abort(400, description="Неизвестный статус")
+    db = SessionLocal()
+    try:
+        row = db.get(ProductRequest, rid)
+        if row is None:
+            abort(404, description="Пожелание не найдено")
+        row.status = status
+        db.commit()
+        return jsonify(row.to_admin())
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        log.exception("Не удалось обновить пожелание")
+        return jsonify({"error": "Не удалось обновить статус"}), 500
+
+
+@app.route("/api/admin/product-requests/<int:rid>", methods=["DELETE"])
+def admin_delete_product_request(rid):
+    require_admin()
+    db = SessionLocal()
+    try:
+        row = db.get(ProductRequest, rid)
+        if row is None:
+            abort(404, description="Пожелание не найдено")
+        db.delete(row)
+        db.commit()
+        return jsonify({"ok": True})
+    except HTTPException:
+        raise
+    except Exception:
+        db.rollback()
+        log.exception("Не удалось удалить пожелание")
+        return jsonify({"error": "Не удалось удалить"}), 500
 
 
 _THUMB_CACHE = OrderedDict()
@@ -3970,6 +4308,136 @@ def admin_top_products():
     return jsonify(result)
 
 
+# --- Топ покупателей недели -----------------------------------------------
+# Рейтинг за текущую календарную неделю (с понедельника 00:00 по времени магазина, SHOP_TIMEZONE).
+# В зачёт идут подтверждённые заказы (accepted / courier / done): онлайн-оплаты в магазине нет, «оплаченный»
+# заказ = принятый менеджером. Сумма — поле total (к оплате деньгами: после промокода и баллов, с доставкой).
+# Заказы лежат JSON-документами в orders.data, поэтому выборка идёт по JSON-полям; один запрос отдаёт и топ-N,
+# и точное место текущего пользователя, даже если он за пределами топа (оконная функция ROW_NUMBER).
+
+WEEKLY_TOP_LIMIT = 10
+
+_DEFAULT_WEEKLY_BONUSES = [
+    {"place": "1 место", "bonus": "+300 баллов"},
+    {"place": "2 место", "bonus": "+200 баллов"},
+    {"place": "3 место", "bonus": "+100 баллов"},
+    {"place": "4–10 места", "bonus": "+30 баллов"},
+]
+
+
+def _weekly_bonuses():
+    """Описание бонусов лидеров. Можно переопределить переменной WEEKLY_TOP_BONUSES (JSON-список
+    [{"place": "1 место", "bonus": "..."}]). Это только текст для витрины: баллы автоматически не начисляются."""
+    raw = os.environ.get("WEEKLY_TOP_BONUSES")
+    if raw:
+        try:
+            items = json.loads(raw)
+            out = [{"place": str(i["place"])[:40], "bonus": str(i["bonus"])[:120]}
+                   for i in items if isinstance(i, dict) and i.get("place") and i.get("bonus")]
+            if out:
+                return out[:6]
+        except (ValueError, TypeError, KeyError):
+            log.warning("WEEKLY_TOP_BONUSES: некорректный JSON, использую значения по умолчанию")
+    return _DEFAULT_WEEKLY_BONUSES
+
+
+def _week_bounds(now=None):
+    """(начало, конец) текущей недели: понедельник 00:00 → следующий понедельник 00:00, по времени магазина."""
+    now = (now or datetime.now(SHOP_TZ)).astimezone(SHOP_TZ)
+    monday = now.date() - timedelta(days=now.weekday())
+    start = datetime(monday.year, monday.month, monday.day, tzinfo=SHOP_TZ)
+    nxt = monday + timedelta(days=7)
+    end = datetime(nxt.year, nxt.month, nxt.day, tzinfo=SHOP_TZ)
+    return start, end
+
+
+def _mask_name(name):
+    """«Иван» → «И•••»: в общем списке показываем только первую букву."""
+    name = " ".join(str(name or "").split())
+    return (name[0].upper() + "•••") if name else "Покупатель"
+
+
+def _weekly_top_sql():
+    """SQL рейтинга. Дата в документе — ISO-строка в UTC, поэтому границы недели сравниваются как строки
+    (корректно для одного формата) — это позволяет использовать индекс по data->>'created_at'
+    (см. 002_weekly_top_index.sql). SQLite (локальная разработка) — через json_extract."""
+    if engine.dialect.name == "postgresql":
+        status, created = "data->>'status'", "data->>'created_at'"
+        tg_raw = "data->>'customer_chat_id'"
+        tg, total = f"CAST({tg_raw} AS BIGINT)", "CAST(data->>'total' AS NUMERIC)"
+    else:
+        status, created = "json_extract(data, '$.status')", "json_extract(data, '$.created_at')"
+        tg_raw = "json_extract(data, '$.customer_chat_id')"
+        tg, total = f"CAST({tg_raw} AS INTEGER)", "CAST(json_extract(data, '$.total') AS REAL)"
+    statuses = ", ".join("'%s'" % s for s in sorted(ACCEPTED_STATUSES))      # константы кода, не ввод пользователя
+    return f"""
+        WITH w AS (                                   -- 1) сумма и число заказов на покупателя за неделю
+            SELECT {tg} AS tg, SUM({total}) AS spent, COUNT(*) AS orders_count, MIN({created}) AS first_at
+            FROM orders
+            WHERE {status} IN ({statuses})
+              AND {created} >= :week_start AND {created} < :week_end
+              AND {tg_raw} IS NOT NULL
+            GROUP BY 1
+        ), r AS (                                     -- 2) места: больше сумма — выше; при равенстве раньше набравший
+            SELECT w.tg, w.spent, w.orders_count,
+                   ROW_NUMBER() OVER (ORDER BY w.spent DESC, w.first_at ASC, w.tg ASC) AS place
+            FROM w
+            LEFT JOIN banned_users b ON b.telegram_id = w.tg
+            WHERE b.telegram_id IS NULL AND w.spent > 0
+        )
+        SELECT r.place, r.tg, r.spent, r.orders_count, u.first_name   -- 3) топ-N + строка текущего пользователя
+        FROM r
+        LEFT JOIN users u ON u.telegram_id = r.tg
+        WHERE r.place <= :lim OR r.tg = :me
+        ORDER BY r.place
+    """
+
+
+@app.route("/api/leaderboard/weekly", methods=["GET"])
+def weekly_leaderboard():
+    """Топ-10 покупателей текущей недели. Имена в списке замаскированы. Если открыто из Telegram (подпись initData
+    верна) — в ответе есть `me` с точным местом и суммой текущего пользователя, даже вне топ-10."""
+    tg_user = verify_telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    me_id = tg_user["id"] if tg_user else None
+    start, end = _week_bounds()
+    params = {
+        "week_start": start.astimezone(timezone.utc).isoformat(),
+        "week_end": end.astimezone(timezone.utc).isoformat(),
+        "lim": WEEKLY_TOP_LIMIT,
+        "me": me_id,
+    }
+    try:
+        with DocSession() as db:
+            rows = db.execute(text_sql(_weekly_top_sql()), params).all()
+    except Exception:
+        log.exception("Не удалось построить топ недели")
+        return jsonify({"error": "Не удалось загрузить рейтинг, попробуйте позже"}), 500
+
+    top, me = [], None
+    for place, tg, spent, cnt, first_name in rows:
+        item = {"place": int(place), "name": _mask_name(first_name), "spent": _num(round(float(spent), 2)),
+                "orders": int(cnt), "is_me": me_id is not None and int(tg) == me_id}
+        if int(place) <= WEEKLY_TOP_LIMIT:
+            top.append(item)
+        if item["is_me"]:
+            me = {"place": item["place"], "spent": item["spent"], "orders": item["orders"],
+                  "in_top": item["place"] <= WEEKLY_TOP_LIMIT}
+    if me_id is not None and me is None:       # на этой неделе покупок ещё нет
+        me = {"place": None, "spent": 0, "orders": 0, "in_top": False}
+
+    resp = jsonify({
+        "week_start": start.isoformat(),
+        "week_end": end.isoformat(),
+        "ends_in": max(0, int((end - datetime.now(SHOP_TZ)).total_seconds())),
+        "limit": WEEKLY_TOP_LIMIT,
+        "top": top,
+        "me": me,
+        "bonuses": _weekly_bonuses(),
+    })
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 # --- Районы доставки (админка) -------------------------------------------
 
 def _district_name(raw):
@@ -4329,6 +4797,556 @@ def admin_message_question(qid):
     q["status"] = "answered"
     save_questions(questions)
     return jsonify(q)
+
+
+# =====================================================================
+#  КОЛЕСО УДАЧИ
+# =====================================================================
+# Попытка начисляется за каждый подтверждённый заказ (статус accepted / courier / done — онлайн-оплаты в магазине
+# нет, «оплаченный» = принятый менеджером) на сумму total >= SPIN_MIN_ORDER. Повторное начисление за один заказ
+# исключает уникальный индекс spin_grants.order_id. Число попыток — loyalty_users.spin_count.
+# Выигрыш выбирается только здесь, на сервере; попытка списывается условным UPDATE (spin_count > 0) в той же
+# транзакции, что и запись выигрыша: либо всё, либо ничего.
+
+SPIN_MIN_KEY = "spin_min_order"
+SPIN_DAYS_KEY = "spin_coupon_days"
+SPIN_ON_KEY = "spin_enabled"
+SPIN_MIN_MAX = 1_000_000
+SPIN_DAYS_MAX = 3650
+SPIN_RELEASE_GRACE_DAYS = 7           # вернувшийся (из отклонённого заказа) купон живёт не меньше стольких дней
+
+
+def _env_int(name, default):
+    try:
+        return int(float(os.environ.get(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+SPIN_MIN_DEFAULT = max(0, _env_int("SPIN_MIN_ORDER", 1000))        # заказ от 1 000 ₽
+SPIN_DAYS_DEFAULT = max(0, _env_int("SPIN_COUPON_DAYS", 30))       # срок жизни купона, дней (0 — бессрочно)
+
+_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"                # без похожих символов (0/O, 1/I)
+
+
+class SpinError(Exception):
+    def __init__(self, message, status=400, code="error"):
+        super().__init__(message)
+        self.message, self.status, self.code = message, status, code
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _as_utc(dt):
+    if dt is not None and dt.tzinfo is None:          # SQLite отдаёт время без пояса
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def spin_settings():
+    """Настройки колеса из таблицы meta (меняются в админке и действуют сразу), иначе значения по умолчанию."""
+    out = {"enabled": True, "min_order": SPIN_MIN_DEFAULT, "coupon_days": SPIN_DAYS_DEFAULT}
+    try:
+        with DocSession() as db:
+            rows = {r.key: r.value for r in db.query(Meta).filter(
+                Meta.key.in_([SPIN_MIN_KEY, SPIN_DAYS_KEY, SPIN_ON_KEY])).all()}
+        if SPIN_ON_KEY in rows:
+            out["enabled"] = str(rows[SPIN_ON_KEY]).strip() != "0"
+        if str(rows.get(SPIN_MIN_KEY) or "").strip() != "":
+            out["min_order"] = max(0, min(int(float(rows[SPIN_MIN_KEY])), SPIN_MIN_MAX))
+        if str(rows.get(SPIN_DAYS_KEY) or "").strip() != "":
+            out["coupon_days"] = max(0, min(int(float(rows[SPIN_DAYS_KEY])), SPIN_DAYS_MAX))
+    except Exception:
+        log.exception("Не удалось прочитать настройки колеса")
+    return out
+
+
+def _set_meta(db, key, value):
+    row = db.get(Meta, key)
+    if row is None:
+        db.add(Meta(key=key, value=str(value)))
+    else:
+        row.value = str(value)
+
+
+# --- Попытки -------------------------------------------------------------
+
+def _spin_add(db, tg_id, delta):
+    """Меняет spin_count на delta (не ниже нуля). Строка покупателя блокируется (FOR UPDATE)."""
+    user = _get_or_create_loyalty(db, tg_id, lock=True)
+    user.spin_count = max(0, int(user.spin_count or 0) + int(delta))
+    return user.spin_count
+
+
+def spin_count_of(tg_id):
+    with DocSession() as db:
+        return int(db.query(LoyaltyUser.spin_count).filter(LoyaltyUser.telegram_id == tg_id).scalar() or 0)
+
+
+def spin_grant_for_order(o):
+    """Начисляет 1 попытку за подтверждённый заказ от SPIN_MIN_ORDER ₽. Возвращает True, только если попытка
+    начислена сейчас. Повторные вызовы (смена статуса accepted → courier → done, повторное «Принять»,
+    параллельные запросы) ничего не добавляют: за заказ отвечает уникальный order_id в spin_grants."""
+    tg, oid = o.get("customer_chat_id"), o.get("id")
+    if not tg or oid is None:
+        return False
+    cfg = spin_settings()
+    if not cfg["enabled"]:
+        return False
+    try:
+        total = float(o.get("total") or 0)
+    except (TypeError, ValueError):
+        total = 0.0
+    if total < cfg["min_order"] or total <= 0:
+        return False
+    with DocSession() as db:
+        try:
+            _get_or_create_loyalty(db, tg, lock=True)      # строка покупателя создаётся/блокируется первой
+            grant = db.query(SpinGrant).filter(SpinGrant.order_id == oid).with_for_update().first()
+            if grant is None:
+                db.add(SpinGrant(order_id=oid, telegram_id=tg, revoked=False))
+                db.flush()                                  # параллельный дубль упадёт на уникальном индексе
+            elif grant.revoked:                             # заказ отменяли и вернули: попытка возвращается
+                grant.revoked = False
+            else:
+                return False
+            _spin_add(db, tg, +1)
+            db.commit()
+            return True
+        except IntegrityError:
+            db.rollback()
+            return False
+        except Exception:
+            db.rollback()
+            raise
+
+
+def spin_revoke_for_order(o):
+    """Снимает попытку, начисленную за заказ, если его отклонили/отменили (как и кешбэк). True — снята."""
+    tg, oid = o.get("customer_chat_id"), o.get("id")
+    if not tg or oid is None:
+        return False
+    with DocSession() as db:
+        try:
+            _get_or_create_loyalty(db, tg, lock=True)
+            grant = db.query(SpinGrant).filter(SpinGrant.order_id == oid).with_for_update().first()
+            if grant is None or grant.revoked:
+                return False
+            grant.revoked = True
+            _spin_add(db, tg, -1)
+            db.commit()
+            return True
+        except Exception:
+            db.rollback()
+            raise
+
+
+def notify_spin_granted(tg_id, order_id):
+    """Сообщение в Telegram: за заказ начислена попытка (кнопка открывает колесо)."""
+    try:
+        markup = None
+        if BASE_URL:
+            markup = types.InlineKeyboardMarkup()
+            markup.add(types.InlineKeyboardButton(text="🎡 Крутить колесо",
+                                                  web_app=types.WebAppInfo(url=BASE_URL + "/?open=wheel")))
+        bot.send_message(tg_id, f"🎡 За заказ RL-{order_id} вам начислена попытка колеса удачи!\n"
+                                f"Скидки, бесплатная доставка и подарки ждут вас.", reply_markup=markup)
+    except Exception as e:
+        log.warning("Не удалось уведомить о попытке колеса: %s", e)
+
+
+# --- Купоны --------------------------------------------------------------
+
+def _coupon_expired(c, now=None):
+    exp = _as_utc(c.expires_at)
+    return exp is not None and exp <= (now or _utcnow())
+
+
+def coupon_public(c):
+    return {"id": c.id, "code": c.code, "kind": c.kind, "value": int(c.value or 0), "title": c.title,
+            "gift_text": c.gift_text, "expires_at": _iso(c.expires_at)}
+
+
+def active_coupons(db, tg_id):
+    now = _utcnow()
+    return (db.query(SpinCoupon)
+            .filter(SpinCoupon.telegram_id == tg_id, SpinCoupon.status == "active",
+                    or_(SpinCoupon.expires_at.is_(None), SpinCoupon.expires_at > now))
+            .order_by(SpinCoupon.id.desc()).all())
+
+
+def coupon_lookup(coupon_id, tg_id):
+    """(купон, None) либо (None, текст ошибки). Купон должен принадлежать tg_id, быть активным и не просроченным."""
+    with DocSession() as db:
+        c = db.get(SpinCoupon, coupon_id)
+        if c is None or c.telegram_id != tg_id:
+            return None, "Купон не найден"
+        if c.status != "active":
+            return None, "Купон уже использован"
+        if _coupon_expired(c):
+            return None, "Срок действия купона истёк"
+        return coupon_public(c), None
+
+
+def coupon_reserve(coupon_id, tg_id, order_id, check_expiry=True):
+    """Атомарно помечает купон использованным под заказ. False — купон уже занят/просрочен/чужой."""
+    now = _utcnow()
+    conds = [SpinCoupon.id == coupon_id, SpinCoupon.telegram_id == tg_id, SpinCoupon.status == "active"]
+    if check_expiry:
+        conds.append(or_(SpinCoupon.expires_at.is_(None), SpinCoupon.expires_at > now))
+    with DocSession() as db:
+        try:
+            res = db.execute(update(SpinCoupon).where(*conds)
+                             .values(status="used", used_at=now, order_id=order_id))
+            db.commit()
+            return res.rowcount == 1
+        except Exception:
+            db.rollback()
+            raise
+
+
+def coupon_release(coupon_id):
+    """Возвращает купон покупателю (заказ отклонён/отменён). Срок продлевается минимум на неделю."""
+    with DocSession() as db:
+        try:
+            c = db.get(SpinCoupon, coupon_id)
+            if c is not None and c.status == "used":
+                c.status, c.used_at, c.order_id = "active", None, None
+                exp = _as_utc(c.expires_at)
+                floor = _utcnow() + timedelta(days=SPIN_RELEASE_GRACE_DAYS)
+                if exp is not None and exp < floor:
+                    c.expires_at = floor
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+
+
+def _new_coupon_code():
+    return "WH-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(8))
+
+
+# --- Прокрутка -----------------------------------------------------------
+
+def _pick_prize(prizes):
+    """Взвешенный случайный выбор (криптостойкий генератор ОС). prizes — только активные с weight > 0."""
+    total = sum(int(p.weight) for p in prizes)
+    roll = random.SystemRandom().randrange(total)
+    acc = 0
+    for p in prizes:
+        acc += int(p.weight)
+        if roll < acc:
+            return p
+    return prizes[-1]
+
+
+def do_spin(tg_id):
+    """Одна прокрутка. Попытка списывается условным UPDATE (spin_count > 0) — проверка и списание в одной
+    атомарной операции, поэтому две параллельные прокрутки на последнюю попытку не пройдут обе. Выигрыш, купон
+    и запись в журнал пишутся в той же транзакции: при любой ошибке откатывается и списание попытки."""
+    cfg = spin_settings()
+    if not cfg["enabled"]:
+        raise SpinError("Колесо удачи временно отключено", 403, "disabled")
+    with DocSession() as db:
+        try:
+            prizes = (db.query(SpinPrize).filter(SpinPrize.active.is_(True), SpinPrize.weight > 0)
+                      .order_by(SpinPrize.sort, SpinPrize.id).all())
+            if not prizes:
+                raise SpinError("Призы пока не настроены — попробуйте позже", 503, "no_prizes")
+            res = db.execute(update(LoyaltyUser)
+                             .where(LoyaltyUser.telegram_id == tg_id, LoyaltyUser.spin_count > 0)
+                             .values(spin_count=LoyaltyUser.spin_count - 1))
+            if res.rowcount != 1:
+                raise SpinError("У вас нет попыток. Попытка начисляется за заказ от "
+                                f"{fmt_price(cfg['min_order'])}.", 409, "no_spins")
+            prize = _pick_prize(prizes)
+            coupon = None
+            if prize.kind in ("percent", "free_delivery", "gift"):
+                expires = _utcnow() + timedelta(days=cfg["coupon_days"]) if cfg["coupon_days"] > 0 else None
+                coupon = SpinCoupon(telegram_id=tg_id, prize_id=prize.id, kind=prize.kind,
+                                    value=int(prize.value or 0), title=prize.title,
+                                    gift_text=prize.gift_text if prize.kind == "gift" else None,
+                                    code=_new_coupon_code(), status="active", expires_at=expires)
+                db.add(coupon)
+                db.flush()
+            elif prize.kind == "retry" and prize.refund_spin:
+                db.execute(update(LoyaltyUser).where(LoyaltyUser.telegram_id == tg_id)
+                           .values(spin_count=LoyaltyUser.spin_count + 1))
+            db.add(SpinHistory(telegram_id=tg_id, prize_id=prize.id, title=prize.title, kind=prize.kind,
+                               coupon_id=coupon.id if coupon is not None else None))
+            left = int(db.query(LoyaltyUser.spin_count).filter(LoyaltyUser.telegram_id == tg_id).scalar() or 0)
+            db.commit()
+            return {
+                "prize": {"id": prize.id, "title": prize.title, "kind": prize.kind, "value": int(prize.value or 0),
+                          "gift_text": prize.gift_text if prize.kind == "gift" else None,
+                          "refunded": bool(prize.kind == "retry" and prize.refund_spin)},
+                "coupon": coupon_public(coupon) if coupon is not None else None,
+                "spin_count": left,
+            }
+        except Exception:
+            db.rollback()
+            raise
+
+
+def _prize_public(p):
+    return {"id": p.id, "title": p.title, "kind": p.kind, "value": int(p.value or 0),
+            "gift_text": p.gift_text if p.kind == "gift" else None}
+
+
+@app.route("/api/wheel", methods=["GET"])
+def wheel_state():
+    """Состояние колеса: секторы (только выигрышные призы, без шансов), попытки и активные купоны покупателя.
+    Покупатель определяется по подписанному initData; вне Telegram попыток и купонов нет."""
+    user = verify_telegram_init_data(request.headers.get("X-Telegram-Init-Data", ""))
+    cfg = spin_settings()
+    try:
+        with DocSession() as db:
+            prizes = (db.query(SpinPrize).filter(SpinPrize.active.is_(True), SpinPrize.weight > 0)
+                      .order_by(SpinPrize.sort, SpinPrize.id).all())
+            spins, coupons = 0, []
+            if user:
+                spins = int(db.query(LoyaltyUser.spin_count).filter(LoyaltyUser.telegram_id == user["id"]).scalar() or 0)
+                coupons = [coupon_public(c) for c in active_coupons(db, user["id"])]
+            out = {"enabled": cfg["enabled"], "min_order": cfg["min_order"], "coupon_days": cfg["coupon_days"],
+                   "spin_count": spins, "authorized": bool(user),
+                   "prizes": [_prize_public(p) for p in prizes], "coupons": coupons}
+    except Exception:
+        log.exception("Не удалось загрузить колесо")
+        return jsonify({"error": "Не удалось загрузить колесо, попробуйте позже"}), 500
+    resp = jsonify(out)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/wheel/spin", methods=["POST"])
+def wheel_spin():
+    """Крутит колесо. Всё решает сервер: клиент получает уже готовый результат и только рисует анимацию."""
+    user = require_tg_user()
+    try:
+        result = do_spin(user["id"])
+    except SpinError as e:
+        return jsonify({"error": e.message, "code": e.code}), e.status
+    except Exception:
+        log.exception("Колесо: ошибка прокрутки")
+        return jsonify({"error": "Не удалось прокрутить колесо, попытка не потрачена. Попробуйте ещё раз."}), 500
+    resp = jsonify(result)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+# --- Админка: призы, настройки, журнал ----------------------------------
+
+def _prize_admin(p, total_weight, wins):
+    chance = round(p.weight * 100.0 / total_weight, 1) if (p.active and p.weight > 0 and total_weight) else 0
+    return {"id": p.id, "title": p.title, "kind": p.kind, "value": int(p.value or 0), "gift_text": p.gift_text or "",
+            "weight": int(p.weight), "active": bool(p.active), "refund_spin": bool(p.refund_spin),
+            "sort": int(p.sort or 0), "chance": chance, "wins": int(wins.get(p.id, 0))}
+
+
+def _admin_prizes_payload(db):
+    prizes = db.query(SpinPrize).order_by(SpinPrize.sort, SpinPrize.id).all()
+    wins = dict(db.query(SpinHistory.prize_id, func.count(SpinHistory.id)).group_by(SpinHistory.prize_id).all())
+    total_w = sum(p.weight for p in prizes if p.active and p.weight > 0)
+    return [_prize_admin(p, total_w, wins) for p in prizes]
+
+
+def _int_field(data, key, default, lo, hi, label):
+    raw = data.get(key, default)
+    if raw in (None, ""):
+        raw = default
+    if isinstance(raw, bool):
+        abort(400, description=f"{label}: введите число")
+    try:
+        v = int(float(str(raw).replace(" ", "").replace(",", ".")))
+    except (TypeError, ValueError):
+        abort(400, description=f"{label}: введите число")
+    if v < lo or v > hi:
+        abort(400, description=f"{label}: от {lo} до {hi}")
+    return v
+
+
+def _apply_prize_data(p, data, creating):
+    if creating or "title" in data:
+        title = " ".join(str(data.get("title") or "").split())
+        if not title or len(title) > 60:
+            abort(400, description="Название приза: от 1 до 60 символов")
+        p.title = title
+    if creating or "kind" in data:
+        kind = data.get("kind")
+        if kind not in SPIN_KINDS:
+            abort(400, description="Неизвестный тип приза")
+        p.kind = kind
+    if p.kind == "percent":
+        p.value = _int_field(data, "value", p.value if not creating else 10, 1, 100, "Скидка, %")
+    elif creating or "kind" in data or "value" in data:
+        p.value = 0
+    if p.kind == "gift":
+        gift = " ".join(str(data.get("gift_text", p.gift_text) or "").split())
+        if not gift or len(gift) > 120:
+            abort(400, description="Опишите подарок (до 120 символов)")
+        p.gift_text = gift
+    elif creating or "kind" in data:
+        p.gift_text = None
+    if creating or "weight" in data:
+        p.weight = _int_field(data, "weight", 10, 0, 100000, "Вес (шанс)")
+    if creating or "active" in data:
+        p.active = bool(data.get("active", True))
+    if creating or "refund_spin" in data or "kind" in data:
+        p.refund_spin = bool(data.get("refund_spin", False)) if p.kind == "retry" else False
+    if creating or "sort" in data:
+        p.sort = _int_field(data, "sort", p.sort or 0, -100000, 100000, "Порядок")
+
+
+@app.route("/api/admin/wheel", methods=["GET"])
+def admin_wheel():
+    require_admin()
+    cfg = spin_settings()
+    with DocSession() as db:
+        now = _utcnow()
+        stats = {
+            "spins": db.query(func.count(SpinHistory.id)).scalar() or 0,
+            "coupons_active": db.query(func.count(SpinCoupon.id)).filter(
+                SpinCoupon.status == "active",
+                or_(SpinCoupon.expires_at.is_(None), SpinCoupon.expires_at > now)).scalar() or 0,
+            "coupons_used": db.query(func.count(SpinCoupon.id)).filter(SpinCoupon.status == "used").scalar() or 0,
+            "spins_available": int(db.query(func.coalesce(func.sum(LoyaltyUser.spin_count), 0)).scalar() or 0),
+        }
+        return jsonify({"prizes": _admin_prizes_payload(db), "settings": cfg, "stats": stats})
+
+
+@app.route("/api/admin/wheel/prizes", methods=["POST"])
+def admin_wheel_create_prize():
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    p = SpinPrize(title="", kind="percent", value=0, weight=10, active=True, refund_spin=False, sort=0)
+    _apply_prize_data(p, data, creating=True)
+    with DocSession() as db:
+        if not data.get("sort") and data.get("sort") != 0:
+            p.sort = int(db.query(func.coalesce(func.max(SpinPrize.sort), 0)).scalar() or 0) + 1
+        db.add(p)
+        db.commit()
+        return jsonify({"prizes": _admin_prizes_payload(db)}), 201
+
+
+@app.route("/api/admin/wheel/prizes/<int:pid>", methods=["PUT"])
+def admin_wheel_update_prize(pid):
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    with DocSession() as db:
+        p = db.get(SpinPrize, pid)
+        if p is None:
+            abort(404, description="Приз не найден")
+        _apply_prize_data(p, data, creating=False)
+        db.commit()
+        return jsonify({"prizes": _admin_prizes_payload(db)})
+
+
+@app.route("/api/admin/wheel/prizes/<int:pid>", methods=["DELETE"])
+def admin_wheel_delete_prize(pid):
+    """Удаляет приз. Уже выданные купоны и журнал хранят снимок названия — они не меняются."""
+    require_admin()
+    with DocSession() as db:
+        p = db.get(SpinPrize, pid)
+        if p is None:
+            abort(404, description="Приз не найден")
+        db.delete(p)
+        db.commit()
+        return jsonify({"prizes": _admin_prizes_payload(db)})
+
+
+@app.route("/api/admin/wheel/settings", methods=["PUT"])
+def admin_wheel_settings():
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    with DocSession() as db:
+        try:
+            if "enabled" in data:
+                _set_meta(db, SPIN_ON_KEY, "1" if data.get("enabled") else "0")
+            if "min_order" in data:
+                _set_meta(db, SPIN_MIN_KEY, _int_field(data, "min_order", SPIN_MIN_DEFAULT, 0, SPIN_MIN_MAX,
+                                                       "Сумма заказа для попытки"))
+            if "coupon_days" in data:
+                _set_meta(db, SPIN_DAYS_KEY, _int_field(data, "coupon_days", SPIN_DAYS_DEFAULT, 0, SPIN_DAYS_MAX,
+                                                        "Срок купона, дней"))
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return jsonify({"settings": spin_settings()})
+
+
+@app.route("/api/admin/wheel/history", methods=["GET"])
+def admin_wheel_history():
+    """Последние 100 прокруток с покупателем и статусом выданного купона."""
+    require_admin()
+    with DocSession() as db:
+        rows = (db.query(SpinHistory, SpinCoupon, User)
+                .outerjoin(SpinCoupon, SpinCoupon.id == SpinHistory.coupon_id)
+                .outerjoin(User, User.telegram_id == SpinHistory.telegram_id)
+                .order_by(SpinHistory.id.desc()).limit(100).all())
+        out = []
+        for h, c, u in rows:
+            status = None
+            if c is not None:
+                status = "used" if c.status == "used" else ("expired" if _coupon_expired(c) else "active")
+            out.append({"id": h.id, "telegram_id": h.telegram_id, "name": (u.first_name if u else None),
+                        "username": (u.username if u else None), "title": h.title, "kind": h.kind,
+                        "coupon_code": c.code if c is not None else None, "coupon_status": status,
+                        "order_id": c.order_id if c is not None else None, "created_at": _iso(h.created_at)})
+        return jsonify(out)
+
+
+@app.route("/api/admin/wheel/spins/<int:tg_id>", methods=["POST"])
+def admin_wheel_adjust_spins(tg_id):
+    """Ручная корректировка попыток клиента: add (начислить), subtract (списать), set (установить)."""
+    require_admin()
+    data = request.get_json(force=True, silent=True) or {}
+    action = data.get("action")
+    if action not in ("add", "subtract", "set"):
+        abort(400, description="Неизвестное действие")
+    amount = _int_field(data, "amount", 0, 0, 1000, "Количество попыток")
+    with DocSession() as db:
+        try:
+            user = _get_or_create_loyalty(db, tg_id, lock=True)
+            old = int(user.spin_count or 0)
+            new = old + amount if action == "add" else (max(0, old - amount) if action == "subtract" else amount)
+            user.spin_count = new
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+    return jsonify({"telegram_id": tg_id, "old": old, "new": new})
+
+
+_DEFAULT_SPIN_PRIZES = [
+    # (название, тип, процент, текст подарка, вес)
+    ("Скидка 10%", "percent", 10, None, 25),
+    ("Скидка 20%", "percent", 20, None, 10),
+    ("Бесплатная доставка", "free_delivery", 0, None, 20),
+    ("Подарок", "gift", 0, "Подарок к заказу — менеджер уточнит, какой", 5),
+    ("Попробуйте снова", "retry", 0, None, 40),
+]
+
+
+def seed_spin_prizes_once():
+    """При первом запуске заполняет колесо стартовыми призами (дальше всё правится в админке)."""
+    try:
+        with DocSession() as db:
+            if db.get(Meta, "spin_prizes_seeded_v1") is not None:
+                return
+            if db.query(func.count(SpinPrize.id)).scalar() == 0:
+                for i, (title, kind, value, gift, weight) in enumerate(_DEFAULT_SPIN_PRIZES, 1):
+                    db.add(SpinPrize(title=title, kind=kind, value=value, gift_text=gift, weight=weight,
+                                     active=True, refund_spin=False, sort=i))
+            db.add(Meta(key="spin_prizes_seeded_v1", value=_utcnow().isoformat()))
+            db.commit()
+    except Exception:
+        log.exception("Не удалось создать стартовые призы колеса")
+
+
+seed_spin_prizes_once()
 
 
 @app.route(f"/webhook/{BOT_TOKEN}", methods=["POST"])

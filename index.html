@@ -1252,6 +1252,138 @@
   .cat-badge{animation-iteration-count:3;}               /* box-shadow-анимация: мигнёт три раза и успокоится */
   .rl-hero-av::before{animation-iteration-count:2;}      /* вращающееся кольцо: два оборота и стоп */
   @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;}}
+
+  /* ---------- «Вы недавно смотрели»: горизонтальная лента тех же карточек ---------- */
+  .recent[hidden]{display:none;}
+  .recent .section-title{font-size:15px;letter-spacing:.08em;white-space:nowrap;}
+  .recent .section-title::after{order:1;min-width:12px;}
+  .recent-clear{order:2;margin-left:2px;padding:6px 2px;border:0;background:none;color:var(--muted);font:600 12px var(--font-body);letter-spacing:0;text-transform:none;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  .recent-clear:active{color:var(--text);}
+  .recent-track{display:flex;gap:10px;overflow-x:auto;padding:12px 14px 4px;scroll-snap-type:x proximity;scroll-padding:0 14px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .recent-track::-webkit-scrollbar{display:none;}
+  .recent-track .card{flex:0 0 min(84vw,310px);scroll-snap-align:start;animation:none;content-visibility:visible;}
+
+  /* ---------- «Похожие товары» в карточке товара ---------- */
+  .pd-back{float:left;height:34px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg-elev-2);color:var(--muted);font:700 13px var(--font-heading);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  .pd-back[hidden]{display:none;}
+  .pd-back:active{transform:scale(.94);color:#fff;}
+  .pd-similar{margin-top:26px;}
+  .pd-similar[hidden]{display:none;}
+  .pd-similar-track{display:flex;gap:10px;overflow-x:auto;margin:0 -22px;padding:2px 22px 6px;scroll-snap-type:x proximity;scroll-padding:0 22px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
+  .pd-similar-track::-webkit-scrollbar{display:none;}
+  .sim-card{flex:0 0 132px;scroll-snap-align:start;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  .sim-card .card-media{position:relative;width:100%;height:auto;aspect-ratio:1/1;border-radius:14px;box-shadow:none;border-width:1px;}
+  .sim-card:active .card-media{transform:scale(.97);}
+  .sim-card.soldout .card-media-track{filter:grayscale(.9) brightness(.55);}
+  .sim-name{margin-top:8px;font:700 12.5px/1.3 var(--font-heading);color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.6em;}
+  .sim-price{margin-top:4px;font:800 14px var(--font-heading);color:var(--text);}
+  .sim-price s{margin-right:5px;font:500 11px var(--font-body);color:var(--muted-dim);}
+  .sim-off{margin-top:2px;font-size:11px;font-weight:600;color:var(--muted-dim);}
+
+  /* ---------- «Чего не хватает в наличии?» ---------- */
+  .wish{display:flex;align-items:center;gap:12px;margin:8px 14px 4px;padding:14px;border:1.5px dashed var(--line);border-radius:18px;background:var(--bg-elev);}
+  .wish-ic{flex:0 0 auto;width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--bg-elev-2);border:1.5px solid var(--line);}
+  .wish-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+  .wish-txt b{font:700 14px/1.25 var(--font-heading);color:var(--text);}
+  .wish-txt span{font-size:12px;line-height:1.3;color:var(--muted);}
+  .wish-open{flex:0 0 auto;padding:10px 14px;border-radius:12px;border:1.5px solid var(--accent-2,#FF3D47);background:transparent;color:var(--text);font:700 13px var(--font-heading);cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  .wish-open:active{background:var(--pink-dim,rgba(230,36,48,.15));}
+  .wish-lead{margin:6px 0 14px;font-size:13.5px;line-height:1.6;color:var(--muted);}
+  .wish-textarea{min-height:110px;}
+  .wish-meta{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:12px;color:var(--muted-dim);}
+  .wish-count.warn{color:var(--danger,#FF6B7A);font-weight:700;}
+  #wishSubmit:disabled{opacity:.5;cursor:not-allowed;}
+
+  /* ---------- Топ недели ---------- */
+  .menu-reviews .top-entry{margin-top:10px;}
+  .wt-sub{font-size:12.5px;color:var(--muted);margin:2px 0 14px;line-height:1.45;}
+  .wt-sub b{color:var(--text);font-weight:700;}
+  .wt-me{
+    display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 10px;text-align:center;
+    margin:0 0 14px;padding:12px 14px;border-radius:14px;color:var(--text);
+    background:linear-gradient(135deg,rgba(255,90,99,.18),rgba(230,36,48,.07));
+    border:1.5px solid rgba(255,90,99,.4);font-family:var(--font-heading);font-size:13.5px;font-weight:800;
+  }
+  .wt-me b{color:var(--gold);font-weight:900;}
+  .wt-me .wt-sep{color:var(--muted-dim);font-weight:400;}
+  .wt-me.wt-muted{font-weight:600;color:var(--muted);font-size:12.5px;}
+  .wt-list{display:flex;flex-direction:column;gap:8px;}
+  .wt-row{
+    display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;
+    background:var(--bg-elev);border:1.5px solid var(--line);
+  }
+  .wt-row.me{border-color:var(--gold);box-shadow:0 0 18px rgba(255,90,99,.2);}
+  .wt-place{
+    flex:0 0 34px;text-align:center;font-family:var(--font-display);font-size:18px;font-weight:700;color:var(--muted);
+  }
+  .wt-row.p1 .wt-place,.wt-row.p2 .wt-place,.wt-row.p3 .wt-place{font-size:22px;line-height:1;}
+  .wt-name{flex:1;min-width:0;font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .wt-name small{margin-left:6px;padding:2px 7px;border-radius:8px;background:var(--gold);color:#0A0A0B;font-size:10.5px;font-weight:900;letter-spacing:.04em;}
+  .wt-sum{flex:0 0 auto;font-family:var(--font-display);font-size:16px;font-weight:700;color:var(--text);}
+  .wt-empty{padding:26px 10px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.5;}
+  .wt-bonus{margin-top:18px;padding:14px 16px;border-radius:16px;background:var(--bg-elev);border:1.5px solid var(--line);}
+  .wt-bonus h3{margin:0 0 8px;font-family:var(--font-heading);font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;}
+  .wt-bonus ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13.5px;}
+  .wt-bonus li{display:flex;justify-content:space-between;gap:12px;}
+  .wt-bonus li span:first-child{color:var(--muted);}
+  .wt-bonus li span:last-child{font-weight:800;color:var(--gold);text-align:right;}
+  .wt-me[hidden],.wt-bonus[hidden]{display:none;}
+  .wt-note{margin-top:10px;font-size:11.5px;color:var(--muted-dim);line-height:1.45;}
+  /* ---------- Колесо удачи ---------- */
+  .wh-sub{font-size:12.5px;color:var(--muted);margin:2px 0 6px;line-height:1.45;text-align:center;}
+  .wh-sub b{color:var(--gold);font-weight:900;font-size:15px;}
+  .wh-stage{position:relative;width:min(300px,76vw);aspect-ratio:1;margin:26px auto 22px;}
+  .wh-pointer{position:absolute;top:-14px;left:50%;margin-left:-14px;width:0;height:0;z-index:3;
+    border-left:14px solid transparent;border-right:14px solid transparent;border-top:28px solid var(--gold);
+    filter:drop-shadow(0 3px 6px rgba(0,0,0,.7));}
+  .wh-disc{width:100%;height:100%;border-radius:50%;overflow:hidden;background:#130A0C;will-change:transform;
+    box-shadow:0 0 0 5px #1B0C0F,0 0 0 7px rgba(255,90,99,.55),0 14px 44px rgba(230,36,48,.38);}
+  .wh-disc svg{display:block;width:100%;height:100%;}
+  .wh-disc text{font-family:var(--font-heading);font-weight:800;fill:#fff;paint-order:stroke;stroke:rgba(0,0,0,.5);stroke-width:.7px;}
+  .wh-disc .wt-empty{display:flex;align-items:center;justify-content:center;height:100%;padding:0 30px;}
+  .wh-hub{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;z-index:2;
+    display:flex;align-items:center;justify-content:center;font-size:24px;background:var(--grad);border:3px solid #1B0C0F;
+    box-shadow:0 0 0 2px rgba(255,90,99,.55),0 4px 16px rgba(0,0,0,.65);}
+  .wh-note{margin-top:12px;font-size:11.5px;color:var(--muted-dim);line-height:1.5;text-align:center;}
+  .wh-coupons{margin-top:22px;}
+  .wh-cp{display:flex;align-items:center;gap:12px;padding:11px 14px;border-radius:14px;background:var(--bg-elev);border:1.5px solid var(--line);margin-top:8px;}
+  .wh-cp-ico{font-size:22px;line-height:1;flex:0 0 auto;}
+  .wh-cp-body{flex:1;min-width:0;}
+  .wh-cp-title{font-weight:800;font-size:14px;overflow-wrap:anywhere;}
+  .wh-cp-sub{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.4;overflow-wrap:anywhere;}
+  .wh-cp-code{flex:0 0 auto;font-family:var(--font-display);font-size:12px;letter-spacing:.06em;color:var(--gold);}
+  .wh-result{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:22px;
+    background:rgba(5,2,3,.8);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+    opacity:0;pointer-events:none;transition:opacity .3s ease;}
+  .wh-result.open{opacity:1;pointer-events:auto;}
+  .wh-result [hidden]{display:none!important;}
+  .wh-res-card{width:100%;max-width:340px;text-align:center;padding:28px 22px 22px;border-radius:24px;
+    background:linear-gradient(180deg,#1E0F12,#0B0506);border:1.5px solid rgba(255,90,99,.45);
+    box-shadow:0 0 50px rgba(230,36,48,.35);transform:translateY(16px) scale(.94);
+    transition:transform .5s cubic-bezier(.2,1.25,.35,1);}
+  .wh-result.open .wh-res-card{transform:none;}
+  .wh-res-ico{font-size:60px;line-height:1;margin-bottom:10px;}
+  .wh-result.open .wh-res-ico{animation:whPop .7s cubic-bezier(.2,1.4,.4,1) .15s both;}
+  .wh-res-kicker{font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);font-weight:700;}
+  .wh-res-title{margin:8px 0 10px;font-family:var(--font-display);font-size:28px;line-height:1.1;text-transform:uppercase;color:var(--gold);overflow-wrap:anywhere;}
+  .wh-res-text{font-size:13.5px;color:var(--muted);line-height:1.55;margin-bottom:20px;}
+  .wh-res-text b{color:var(--text);}
+  .wh-res-card .btn-secondary{margin-top:10px;}
+  @keyframes whPop{0%{transform:scale(.3) rotate(-25deg);opacity:0;}100%{transform:none;opacity:1;}}
+  /* купоны колеса в корзине */
+  .cp-block{margin-top:14px;}
+  .cp-list{display:none;flex-direction:column;gap:8px;margin-top:10px;}
+  .cp-opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 13px;border-radius:14px;cursor:pointer;
+    background:var(--bg-elev);border:1.5px solid var(--line);color:var(--text);font-family:var(--font-body);}
+  .cp-opt:hover{border-color:var(--accent);}
+  .cp-opt-ico{font-size:20px;line-height:1;flex:0 0 auto;}
+  .cp-opt-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}
+  .cp-opt-body b{font-size:13.5px;font-weight:800;overflow-wrap:anywhere;}
+  .cp-opt-body small{font-size:11.5px;color:var(--muted);line-height:1.35;overflow-wrap:anywhere;}
+  .cp-opt-go{flex:0 0 auto;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-soft);}
+  .success-wheel{display:none;margin:12px 0 0;padding:11px 14px;border-radius:12px;text-align:center;font-size:12.5px;line-height:1.5;
+    color:var(--text);background:rgba(255,90,99,.1);border:1.5px solid rgba(255,90,99,.35);}
+  @media (prefers-reduced-motion:reduce){.wh-result,.wh-res-card{transition:none;}.wh-result.open .wh-res-ico{animation:none;}}
 </style>
 </head>
 <body>
@@ -1317,6 +1449,11 @@
     <div class="ann-dots" id="annDots"></div>
   </section>
 
+  <section class="recent" id="recentBlock" aria-label="Вы недавно смотрели" hidden>
+    <div class="section-title">Вы недавно смотрели<button class="recent-clear" id="recentClear" type="button">Очистить</button></div>
+    <div class="recent-track" id="recentTrack"></div>
+  </section>
+
   <div class="section-title">Каталог</div>
 
   <div class="search-wrap" id="searchWrap">
@@ -1349,6 +1486,12 @@
     <div class="more-wrap" id="moreWrap" hidden></div>
   </div>
 
+  <section class="wish" id="wishBlock" aria-label="Чего не хватает в наличии?">
+    <div class="wish-ic" aria-hidden="true">🛒</div>
+    <div class="wish-txt"><b>Чего не хватает в наличии?</b><span>Напишите, что добавить в ассортимент</span></div>
+    <button class="wish-open" id="wishOpen" type="button">Написать</button>
+  </section>
+
   <footer class="foot">
     <div class="rl-av rl-av-foot" role="img" aria-label="Red Line Shop"></div>
     <span class="logo-txt" role="img" aria-label="RED LINE SHOP"><span class="lg-r">Red line</span><span class="lg-s">shop</span></span>
@@ -1363,6 +1506,7 @@
 <div class="sheet" id="productSheet">
   <div class="sheet-drag-zone">
     <button class="sheet-close" data-close aria-label="Закрыть">×</button>
+    <button class="pd-back" id="pdBack" type="button" aria-label="Назад к предыдущему товару" hidden>‹ Назад</button>
     <div class="sheet-handle" id="pdHandle"></div>
   </div>
   <div class="sheet-inner">
@@ -1420,6 +1564,26 @@
         Задать вопрос о товаре
       </span>
     </button>
+    <section class="pd-similar" id="pdSimilar" aria-label="Похожие товары" hidden>
+      <div class="label">Похожие товары</div>
+      <div class="pd-similar-track" id="pdSimilarTrack"></div>
+    </section>
+  </div>
+</div>
+
+<div class="sheet" id="wishSheet">
+  <div class="sheet-drag-zone">
+    <button class="sheet-close" data-close aria-label="Закрыть">×</button>
+    <div class="sheet-handle"></div>
+  </div>
+  <div class="sheet-inner">
+    <div class="pd-name" style="margin-top:4px;">Чего не хватает в наличии?</div>
+    <p class="wish-lead">Напишите, какого товара, вкуса или бренда вам не хватает — мы передадим пожелание менеджерам.</p>
+    <textarea id="wishText" class="text-input wish-textarea" maxlength="300" rows="4"
+              placeholder="Например: жидкость со вкусом манго 50 мг или расходники для POD-систем"></textarea>
+    <div class="wish-meta"><span class="wish-hint" id="wishHint">Не чаще одного раза в 10 минут</span><span class="wish-count" id="wishCount">0/300</span></div>
+    <div class="form-error" id="wishError"></div>
+    <button class="btn-primary" id="wishSubmit" type="button" style="margin-top:14px;" disabled>Отправить</button>
   </div>
 </div>
 
@@ -1603,6 +1767,17 @@
         <span class="re-badge" id="menuReviewsBadge">4.8</span>
         <svg class="re-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
       </button>
+      <button class="reviews-entry top-entry" id="menuTopBtn" type="button">
+        <span class="re-star" aria-hidden="true">🏆</span>
+        <span class="re-name">Топ недели</span>
+        <svg class="re-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
+      <button class="reviews-entry top-entry" id="menuWheelBtn" type="button">
+        <span class="re-star" aria-hidden="true">🎡</span>
+        <span class="re-name">Колесо удачи</span>
+        <span class="re-badge" id="menuWheelBadge" style="display:none;">0</span>
+        <svg class="re-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
     </div>
 
     <!-- сюда JS может подгружать дополнительные блоки -->
@@ -1637,6 +1812,21 @@
         </div>
         <span class="promo-chip-text" id="promoAppliedText"></span>
         <button type="button" class="promo-chip-remove" id="promoRemoveBtn" aria-label="Убрать промокод">Убрать</button>
+      </div>
+    </div>
+
+    <div class="promo-block cp-block" id="couponBlock" style="display:none;">
+      <button type="button" class="promo-toggle" id="couponToggle">
+        <span aria-hidden="true">🎡</span>
+        <span id="couponToggleText">Купоны колеса удачи</span>
+      </button>
+      <div class="cp-list" id="couponList"></div>
+      <div class="promo-chip" id="couponApplied" style="display:none;">
+        <div class="promo-chip-icon">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l6 6L20 6"/></svg>
+        </div>
+        <span class="promo-chip-text" id="couponAppliedText"></span>
+        <button type="button" class="promo-chip-remove" id="couponRemoveBtn" aria-label="Убрать купон">Убрать</button>
       </div>
     </div>
 
@@ -1719,6 +1909,7 @@
 
     <div class="co-summary" id="coSummary">
       <div><span>Товары</span><span id="coSumGoods">0 ₽</span></div>
+      <div class="loy-line" id="coSumCpRow" style="display:none;"><span>Купон колеса</span><span id="coSumCp"></span></div>
       <div id="coSumDlvRow" style="display:none;"><span>Доставка</span><span id="coSumDlv">0 ₽</span></div>
       <div class="loy-line" id="coSumPtsRow" style="display:none;"><span>Скидка баллами</span><span id="coSumPts">−0 ₽</span></div>
       <div class="tot"><span>Итого</span><b id="coSumTotal"><s class="loy-old" id="coOld"></s><span id="coNew">0 ₽</span></b></div>
@@ -1743,6 +1934,7 @@
     <div class="success-title">Заказ оформлен</div>
     <div class="success-sub">Мы свяжемся с вами в этом чате, чтобы подтвердить заказ и обсудить доставку.<br>Номер заказа: <span id="orderNo"></span></div>
     <div class="success-loy" id="successLoy"></div>
+    <div class="success-wheel" id="successWheel"></div>
     <button class="btn-secondary" data-close>Продолжить покупки</button>
   </div>
 </div>
@@ -1768,6 +1960,58 @@
     <div class="profile-user" id="profileUser"></div>
     <div class="label" style="margin-top:22px;">История заказов</div>
     <div id="ordersList"></div>
+  </div>
+</div>
+
+<div class="sheet" id="topSheet">
+  <div class="sheet-drag-zone">
+    <button class="sheet-close" data-close aria-label="Закрыть">×</button>
+    <div class="sheet-handle"></div>
+  </div>
+  <div class="sheet-inner">
+    <div class="pd-name" style="margin-top:4px;">🏆 Топ недели</div>
+    <div class="wt-sub" id="wtSub">Рейтинг покупателей за текущую неделю</div>
+    <div class="wt-me wt-muted" id="wtMe" hidden></div>
+    <div class="wt-list" id="wtList"></div>
+    <div class="wt-bonus" id="wtBonus" hidden>
+      <h3>Бонусы лидеров</h3>
+      <ul id="wtBonusList"></ul>
+      <div class="wt-note">В зачёт идут принятые и выполненные заказы с понедельника. Каждый понедельник рейтинг начинается заново.</div>
+    </div>
+  </div>
+</div>
+
+<div class="sheet" id="wheelSheet">
+  <div class="sheet-drag-zone">
+    <button class="sheet-close" data-close aria-label="Закрыть">×</button>
+    <div class="sheet-handle"></div>
+  </div>
+  <div class="sheet-inner">
+    <div class="pd-name" style="margin-top:4px;">🎡 Колесо удачи</div>
+    <div class="wh-sub" id="whSub">Загрузка…</div>
+    <div class="wh-stage" id="whStage">
+      <div class="wh-pointer" aria-hidden="true"></div>
+      <div class="wh-disc" id="whDisc" role="img" aria-label="Колесо удачи"></div>
+      <div class="wh-hub" aria-hidden="true">🎡</div>
+    </div>
+    <button class="btn-primary" id="whSpinBtn" type="button" disabled>Крутить</button>
+    <div class="wh-note" id="whNote"></div>
+    <div class="wh-coupons" id="whCoupons" hidden>
+      <div class="label">Мои купоны</div>
+      <div id="whCouponList"></div>
+      <div class="wh-note">Купон выбирается в корзине перед оформлением заказа.</div>
+    </div>
+  </div>
+</div>
+
+<div class="wh-result" id="whResult" role="dialog" aria-modal="true" aria-labelledby="whResTitle">
+  <div class="wh-res-card">
+    <div class="wh-res-ico" id="whResIco" aria-hidden="true">🎁</div>
+    <div class="wh-res-kicker" id="whResKicker"></div>
+    <div class="wh-res-title" id="whResTitle"></div>
+    <div class="wh-res-text" id="whResText"></div>
+    <button class="btn-primary" id="whResCatalog" type="button">В каталог</button>
+    <button class="btn-secondary" id="whResAgain" type="button" hidden>Крутить ещё</button>
   </div>
 </div>
 
@@ -1869,6 +2113,86 @@ const media = (p, w) => slideBg(firstImage(p), p, w);
 let PRODUCTS = [];
 let cart = [];
 let appliedPromo = null; // { code, type, value }
+// --- Колесо удачи: купоны покупателя (хранятся на сервере) ---
+let appliedCoupon = null;     // применённый в корзине купон { id, code, kind, value, title, gift_text, expires_at }
+let wheelInfo = null;         // ответ /api/wheel: { enabled, min_order, spin_count, authorized, prizes, coupons }
+let couponListOpen = false;
+
+function roundHalfEven(x){          // как round() на сервере (Python), чтобы сумма совпадала до копейки
+  const f = Math.floor(x), d = x - f;
+  if (Math.abs(d - 0.5) < 1e-9) return f % 2 === 0 ? f : f + 1;
+  return Math.round(x);
+}
+function couponDiscount(subtotal){
+  if (!appliedCoupon || appliedCoupon.kind !== 'percent') return 0;
+  return roundHalfEven(Math.max(0, Math.min(subtotal * appliedCoupon.value / 100, subtotal)));
+}
+function cartDiscount(subtotal){ return appliedPromo ? computePromoDiscount(appliedPromo, subtotal) : couponDiscount(subtotal); }
+function couponFreeDelivery(){ return !!appliedCoupon && appliedCoupon.kind === 'free_delivery'; }
+function couponUsable(){        // бесплатная доставка действует только при доставке
+  if (!appliedCoupon) return false;
+  if (appliedCoupon.kind !== 'free_delivery') return true;
+  return typeof coState !== 'undefined' && !!coState && coState.mode === 'delivery';
+}
+function couponIcon(c){ return ({ percent:'🏷️', free_delivery:'🚚', gift:'🎁' })[c.kind] || '🎡'; }
+function couponLabel(c){
+  if (c.kind === 'percent') return `Купон: скидка ${c.value}%`;
+  if (c.kind === 'free_delivery') return 'Купон: бесплатная доставка';
+  return 'Купон: подарок' + (c.gift_text ? ' — ' + c.gift_text : '');
+}
+function couponHint(c){
+  const base = c.kind === 'percent' ? 'Скидка на сумму товаров'
+    : c.kind === 'free_delivery' ? 'Только при доставке'
+    : (c.gift_text || 'Подарок к заказу');
+  let until = '';
+  if (c.expires_at){ const d = new Date(c.expires_at); if (!isNaN(d)) until = ' · до ' + d.toLocaleDateString('ru-RU'); }
+  return base + until;
+}
+function renderWheelBadges(){
+  const el = document.getElementById('menuWheelBadge');
+  if (!el) return;
+  const n = wheelInfo ? Number(wheelInfo.spin_count) || 0 : 0;
+  el.textContent = String(n);
+  el.style.display = n > 0 ? 'inline-flex' : 'none';
+}
+async function loadWheelInfo(){
+  try {
+    const r = await fetch('/api/wheel', { cache: 'no-store' });
+    if (!r.ok) throw new Error('wheel');
+    wheelInfo = await r.json();
+  } catch(e){ return wheelInfo; }
+  if (appliedCoupon && !(wheelInfo.coupons || []).some(c => c.id === appliedCoupon.id)) appliedCoupon = null;   // использован или истёк
+  renderWheelBadges();
+  if (typeof updateCartTotals === 'function') updateCartTotals();
+  return wheelInfo;
+}
+function renderCouponBlock(){
+  const block = document.getElementById('couponBlock');
+  if (!block) return;
+  const coupons = (wheelInfo && wheelInfo.coupons) || [];
+  const show = coupons.length > 0 && cart.length > 0;
+  block.style.display = show ? '' : 'none';
+  if (!show) return;
+  const chip = document.getElementById('couponApplied'), toggle = document.getElementById('couponToggle');
+  const listEl = document.getElementById('couponList');
+  if (appliedCoupon){
+    toggle.style.display = 'none';
+    listEl.style.display = 'none';
+    chip.style.display = 'flex';
+    document.getElementById('couponAppliedText').textContent = couponLabel(appliedCoupon);
+  } else {
+    chip.style.display = 'none';
+    toggle.style.display = couponListOpen ? 'none' : 'flex';
+    document.getElementById('couponToggleText').textContent = `Купоны колеса удачи (${coupons.length})`;
+    listEl.style.display = couponListOpen ? 'flex' : 'none';
+    if (couponListOpen){
+      listEl.innerHTML = coupons.map(c =>
+        `<button type="button" class="cp-opt" data-cid="${c.id}"><span class="cp-opt-ico">${couponIcon(c)}</span>`
+        + `<span class="cp-opt-body"><b>${escHtml(c.title)}</b><small>${escHtml(couponHint(c))}</small></span>`
+        + `<span class="cp-opt-go">Применить</span></button>`).join('');
+    }
+  }
+}
 // --- брошенная корзина: фоновая синхронизация с сервером (состояние объявлено здесь, т.к. updateBadge вызывается рано) ---
 let cartSyncReady = false;      // true после попытки восстановить корзину — раньше синхронизировать нельзя (иначе сотрём сохранённую)
 let cartSyncTimer = null;
@@ -2637,9 +2961,10 @@ document.getElementById('pdQtyPlus').onclick = () => {
   if (currentProduct && pdSel.qty < availableToAdd(currentProduct, pdSel.size)){ pdSel.qty++; refreshPdState(); }
 };
 
-function openProduct(id){
+function openProduct(id, opts){
   currentProduct = PRODUCTS.find(p=>p.id===id);
   const p = currentProduct;
+  if (p && !(opts && opts.back)) trackViewed(p.id);   // возврат «Назад» не меняет историю просмотров
   renderGallery(p);
   document.getElementById('pdCat').textContent = p.category + (p.subcategory ? ' › ' + p.subcategory : '');
   const pdBadge = document.getElementById('pdBadge');
@@ -2659,7 +2984,9 @@ function openProduct(id){
   renderPdSizes(p);
   renderPdRating(p);
   document.getElementById('pdLike').classList.toggle('active', isFav(p.id));
+  renderSimilar(p);
   openSheet('productSheet');
+  document.getElementById('productSheet').scrollTop = 0;   // новый товар — с самого верха
 }
 
 document.getElementById('pdLike').onclick = (e) => {
@@ -2927,7 +3254,7 @@ function computePromoDiscount(promo, subtotal){
 
 function updateCartTotals(){
   const subtotal = cartSubtotal();
-  const discount = appliedPromo ? computePromoDiscount(appliedPromo, subtotal) : 0;
+  const discount = cartDiscount(subtotal);
   const goods = subtotal - discount;
   const loy = loyaltyCalc(goods);
   const total = round2(goods - loy.spendRub);
@@ -2980,7 +3307,27 @@ function updateCartTotals(){
     toggle.style.display = promoFormOpen ? 'none' : 'flex';
     form.style.display = promoFormOpen ? 'block' : 'none';
   }
+  renderCouponBlock();
 }
+
+document.getElementById('couponToggle').onclick = () => { couponListOpen = true; renderCouponBlock(); };
+document.getElementById('couponRemoveBtn').onclick = () => { appliedCoupon = null; couponListOpen = false; updateCartTotals(); };
+document.getElementById('couponList').addEventListener('click', e => {
+  const b = e.target.closest('.cp-opt');
+  if (!b) return;
+  const c = ((wheelInfo && wheelInfo.coupons) || []).find(x => x.id === Number(b.dataset.cid));
+  if (!c) return;
+  appliedCoupon = c;
+  couponListOpen = false;
+  if (appliedPromo){
+    appliedPromo = null;
+    showToast('Промокод снят: он не суммируется с купоном', 'success');
+  } else {
+    showToast('Купон применён', 'success');
+  }
+  updateCartTotals();
+  if (tg) tg.HapticFeedback?.notificationOccurred('success');
+});
 
 document.getElementById('promoToggle').onclick = () => {
   promoFormOpen = true;
@@ -3020,6 +3367,7 @@ async function applyPromo(){
     }
     const data = await res.json();
     appliedPromo = { code: data.code, type: data.type, value: data.value };
+    if (appliedCoupon){ appliedCoupon = null; showToast('Купон снят: он не суммируется с промокодом', 'success'); }
     promoFormOpen = false;
     input.value = '';
     updateCartTotals();
@@ -3054,7 +3402,7 @@ document.getElementById('loyToggle').addEventListener('change', e => {
 document.getElementById('loyPill').onclick = () => {
   showToast(`1 балл = ${LOYALTY.pointValue.toLocaleString('ru-RU')} ₽ · кешбэк ${LOYALTY.cashbackPercent}% баллами · баллами можно оплатить до ${LOYALTY.maxPercent}% заказа`, 'success');
 };
-document.getElementById('bagBtn').onclick = () => { renderCart(); loadLoyalty(); openSheet('cartSheet'); };
+document.getElementById('bagBtn').onclick = () => { renderCart(); loadLoyalty(); loadWheelInfo(); openSheet('cartSheet'); };
 
 document.getElementById('favBtn').onclick = () => { renderFavorites(); openSheet('favSheet'); };
 document.getElementById('profileBtn').onclick = () => { openSheet('profileSheet'); renderProfile(); };
@@ -3129,7 +3477,8 @@ function renderOrders(orders){
         <div class="order-items">${itemsText}</div>
         ${o.delivery ? `<div class="order-dlv">${deliveryLine(o.delivery)}</div>` : ''}
         ${o.delivery && o.delivery.fee ? `<div class="order-total" style="font-size:11px;color:var(--muted);padding:0;"><span>Доставка</span><span>${fmt(o.delivery.fee)}</span></div>` : ''}
-        ${o.discount > 0 ? `<div class="order-total" style="font-size:11px;color:var(--muted);padding:0;"><span>Промокод ${o.promo_code||''}</span><span>−${fmt(o.discount)}</span></div>` : ''}
+        ${o.discount > 0 ? `<div class="order-total" style="font-size:11px;color:var(--muted);padding:0;"><span>${o.promo_code ? 'Промокод ' + escHtml(o.promo_code) : 'Купон колеса'}</span><span>−${fmt(o.discount)}</span></div>` : ''}
+        ${o.gift ? `<div class="order-dlv">🎁 Подарок: ${escHtml(o.gift)}</div>` : ''}
         <div class="order-total"><span>Итого</span><b>${fmt(o.total)}</b></div>
         ${canCancel ? `<button class="order-cancel-btn" data-oid="${o.id}">Отменить заказ</button>` : ''}
       </div>
@@ -3252,9 +3601,9 @@ function todayStr(){ const d = new Date(); return `${d.getFullYear()}-${pad2(d.g
 
 function checkoutTotal(){
   const subtotal = cartSubtotal();
-  const discount = appliedPromo ? computePromoDiscount(appliedPromo, subtotal) : 0;
+  const discount = cartDiscount(subtotal);
   const goods = subtotal - discount;
-  const fee = coState.mode === 'delivery' ? deliveryFeeFor(goods) : 0;
+  const fee = coState.mode === 'delivery' ? (couponFreeDelivery() ? 0 : deliveryFeeFor(goods)) : 0;
   const loy = loyaltyCalc(goods);
   const total = round2(goods - loy.spendRub + fee);
   const cashback = Number.isFinite(loyaltyBalance) ? cashbackPoints(total) : 0;   // баллы за сумму, оплаченную рублями
@@ -3274,11 +3623,24 @@ function updateCheckoutSummary(){
     : (isDlv && !s.fee ? 'бесплатно' : (baseFee ? '+' + fmt(baseFee) : 'бесплатно'));
   const hint = document.getElementById('coFreeHint');
   if (hint){
-    if (isDlv && FREE_DELIVERY_FROM > 0 && !needDistrict){
+    if (isDlv && couponFreeDelivery() && !needDistrict){
+      hint.style.display = '';
+      hint.textContent = '✓ Бесплатная доставка по купону колеса';
+    } else if (isDlv && FREE_DELIVERY_FROM > 0 && !needDistrict){
       hint.style.display = '';
       hint.textContent = s.fee ? '✓ Бесплатная доставка — заказ от ' + fmt(FREE_DELIVERY_FROM)
                                : 'Добавьте товаров ещё на ' + fmt(FREE_DELIVERY_FROM - goodsSum) + ' — и доставка будет бесплатной';
     } else hint.style.display = 'none';
+  }
+  const cpRow = document.getElementById('coSumCpRow');
+  if (cpRow){
+    cpRow.style.display = appliedCoupon ? 'flex' : 'none';
+    if (appliedCoupon){
+      document.getElementById('coSumCp').textContent = !couponUsable() ? 'не действует при самовывозе'
+        : appliedCoupon.kind === 'percent' ? '−' + fmt(s.discount)
+        : appliedCoupon.kind === 'gift' ? '🎁 ' + (appliedCoupon.gift_text || 'подарок')
+        : 'бесплатная доставка';
+    }
   }
   document.getElementById('coSumPtsRow').style.display = s.points ? 'flex' : 'none';
   document.getElementById('coSumPts').textContent = '−' + fmt(s.pointsRub);
@@ -3404,7 +3766,7 @@ async function submitOrder(){
 
   const tgUser = tg?.initDataUnsafe?.user || null;
   const subtotal = cartSubtotal();
-  const discount = appliedPromo ? computePromoDiscount(appliedPromo, subtotal) : 0;
+  const discount = cartDiscount(subtotal);
   const payload = {
     name, phone, comment,
     items: cart.map(i => ({ id: i.id, name: i.name, size: i.size, qty: i.qty, price: i.price })),
@@ -3420,6 +3782,7 @@ async function submitOrder(){
       time: coState.when === 'time' ? timeEl.value : null,
     },
     promo_code: appliedPromo ? appliedPromo.code : undefined,
+    coupon_id: couponUsable() ? appliedCoupon.id : undefined,   // купон колеса: сервер проверяет владельца и срок
     points_to_spend: loyaltyCalc(subtotal - discount).spend,   // сколько баллов списать (0, если тумблер выключен)
     tg_user: tgUser ? { id: tgUser.id, username: tgUser.username } : null,
   };
@@ -3450,8 +3813,17 @@ async function submitOrder(){
     usePoints = false;
     renderLoyaltyBadges();
     refreshProducts(true);
+    const swEl = document.getElementById('successWheel');
+    if (swEl){
+      const w = wheelInfo, okSpin = !!(w && w.enabled && w.authorized && Number(data.total) >= Number(w.min_order));
+      swEl.style.display = okSpin ? 'block' : 'none';
+      if (okSpin) swEl.textContent = '🎡 Когда менеджер примет заказ, вы получите попытку колеса удачи — скидки, бесплатная доставка и подарки.';
+    }
     cart = [];
     appliedPromo = null;
+    appliedCoupon = null;
+    couponListOpen = false;
+    loadWheelInfo();
     updateBadge();
     flushCartSync();                    // заказ оформлен — сразу стираем брошенную корзину на сервере
     document.getElementById('coName').value = '';
@@ -3468,6 +3840,7 @@ async function submitOrder(){
     if (tg) tg.HapticFeedback?.notificationOccurred('error');
     refreshProducts(true);
     loadLoyalty();
+    loadWheelInfo();
   } finally {
     btn.disabled = false;
     btn.textContent = 'Подтвердить заказ';
@@ -3481,6 +3854,8 @@ function openSheet(id){
   document.getElementById('backdrop').classList.add('open');
 }
 function closeSheets(){
+  if (typeof pdStack !== 'undefined' && pdStack.length){ pdStack = []; updatePdBack(); }
+  else if (typeof updatePdBack === 'function') updatePdBack();
   document.querySelectorAll('.sheet').forEach(s=>{ s.classList.remove('open'); s.style.transform=''; });
   document.getElementById('backdrop').classList.remove('open');
 }
@@ -3511,7 +3886,7 @@ function enableDrag(sheet, handleZone){
   handleZone.addEventListener('touchstart', e=>onStart(e.touches[0].clientY), {passive:true});
   handleZone.addEventListener('touchmove', e=>onMove(e.touches[0].clientY), {passive:true});
   handleZone.addEventListener('touchend', onEnd);
-  handleZone.addEventListener('pointerdown', e=>{ if(e.pointerType==='mouse'){ onStart(e.clientY); handleZone.setPointerCapture(e.pointerId);} });
+  handleZone.addEventListener('pointerdown', e=>{ if(e.pointerType==='mouse' && !e.target.closest('button')){ onStart(e.clientY); handleZone.setPointerCapture(e.pointerId);} });
   handleZone.addEventListener('pointermove', e=>{ if(e.pointerType==='mouse') onMove(e.clientY); });
   handleZone.addEventListener('pointerup', e=>{ if(e.pointerType==='mouse') onEnd(); });
 }
@@ -3555,7 +3930,8 @@ fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
 
 // --- баланс баллов: при открытии и при возврате в приложение ---
 loadLoyalty();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) loadLoyalty(); });
+loadWheelInfo();
+document.addEventListener('visibilitychange', () => { if (!document.hidden){ loadLoyalty(); loadWheelInfo(); } });
 
 // --- 21+ ---
 (function ageGate(){
@@ -3601,11 +3977,12 @@ async function refreshProducts(force){
       it.qty = take;
       return take > 0;
     });
-    if (currentProduct && document.getElementById('productSheet').classList.contains('open')){ renderPdSizes(currentProduct); renderPdRating(currentProduct); }
+    if (currentProduct && document.getElementById('productSheet').classList.contains('open')){ renderPdSizes(currentProduct); renderPdRating(currentProduct); renderSimilar(currentProduct); }
     if (trimmed){ renderCart(); showToast('Количество в корзине изменилось — остатки обновились', 'error'); }
     updateBadge();
     if (searchState.active){ searchState.results = runSearch(searchState.query).results; renderSearchInfo(); }
     renderGrid(false);
+    renderViewed();
     if (document.getElementById('favSheet').classList.contains('open')) renderFavorites();
   } catch(e){}
 }
@@ -3950,6 +4327,7 @@ fetch('products.json').then(r=>r.json()).then(data=>{
   renderTicker();
   renderFilters();
   renderGrid();
+  renderViewed();
   skeletonGrid.style.display = 'none';
   grid.style.display = 'grid';
 }).catch(()=>{
@@ -4088,6 +4466,168 @@ function onQuickAddClick(e){
 }
 grid.addEventListener('click', onQuickAddClick, true);
 document.getElementById('favGrid').addEventListener('click', onQuickAddClick, true);
+
+// --- «Вы недавно смотрели»: в localStorage только ID (до 10), карточки берутся из уже загруженного PRODUCTS ---
+// --- «Похожие товары»: до 6 из той же категории, переходы между ними + «Назад» -----------------------
+const SIMILAR_MAX = 6;
+var pdStack = [];                                  // id товаров, из которых перешли в похожий (для «Назад»)
+function similarOf(p){
+  const pool = PRODUCTS.filter(x => x.id !== p.id && x.category === p.category);
+  const rank = x => (x.subcategory && x.subcategory === p.subcategory ? 0 : 2) + (inStock(x) ? 0 : 1);
+  return pool.sort((a, b) => rank(a) - rank(b) || Math.abs(a.price - p.price) - Math.abs(b.price - p.price) || a.id - b.id).slice(0, SIMILAR_MAX);
+}
+function renderSimilar(p){
+  const box = document.getElementById('pdSimilar');
+  const track = document.getElementById('pdSimilarTrack');
+  const list = p ? similarOf(p) : [];
+  if (!list.length){ box.hidden = true; track.textContent = ''; return; }   // похожих нет — блока нет
+  track.innerHTML = list.map(x => {
+    const img = firstImage(x);
+    const out = !inStock(x);
+    const price = (x.old_price && x.old_price > x.price)
+      ? `<s>${fmtMoney2(x.old_price)}</s>${fmtMoney2(x.price)} ₽` : `${fmtMoney2(x.price)} ₽`;
+    return `<div class="sim-card${out ? ' soldout' : ''}" data-id="${x.id}" role="button" tabindex="0">
+      <div class="card-media"><div class="card-media-track"><div class="card-slide${noimg(img)}" style="${slideBg(img, x, 320)}"></div></div></div>
+      <div class="sim-name">${escHtml(x.name)}</div>
+      <div class="sim-price">${price}</div>${out ? '<div class="sim-off">Нет в наличии</div>' : ''}
+    </div>`;
+  }).join('');
+  box.hidden = false;
+  track.scrollLeft = 0;
+}
+function openSimilar(id){
+  if (!currentProduct) return;
+  const stack = [...pdStack, currentProduct.id];
+  openProduct(id);                                 // openSheet → closeSheets сбрасывает стек, поэтому задаём его после
+  pdStack = stack;
+  updatePdBack();
+}
+function pdGoBack(){
+  if (!pdStack.length) return false;
+  const id = pdStack[pdStack.length - 1], rest = pdStack.slice(0, -1);
+  openProduct(id, { back:true });
+  pdStack = rest;
+  updatePdBack();
+  return true;
+}
+function updatePdBack(){
+  const btn = document.getElementById('pdBack');
+  if (btn) btn.hidden = !pdStack.length;
+  try {                                            // системная кнопка «Назад» Telegram: только пока есть куда возвращаться
+    if (!tg || !tg.BackButton) return;
+    tg.BackButton.offClick(pdGoBack);
+    if (pdStack.length){ tg.BackButton.onClick(pdGoBack); tg.BackButton.show(); }
+    else if (!document.body.classList.contains('menu-open')) tg.BackButton.hide();
+  } catch(e){}
+}
+document.getElementById('pdBack').onclick = pdGoBack;
+(function(){
+  const track = document.getElementById('pdSimilarTrack');
+  const go = e => { const c = e.target.closest('.sim-card'); if (c) openSimilar(Number(c.dataset.id)); };
+  track.addEventListener('click', go);
+  track.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(e); } });
+})();
+
+// --- «Чего не хватает в наличии?»: пожелание до 300 символов, не чаще раза в 10 минут ---------------
+// Окончательно лимит проверяет сервер (по подписанному Telegram ID); локальная отметка нужна только для таймера на кнопке.
+const WISH_MAX = 300;
+const WISH_COOLDOWN_MS = 10 * 60 * 1000;
+const WISH_KEY = 'rl_wish_last';
+let wishBusy = false, wishTimer = 0;
+const wishEl = id => document.getElementById(id);
+function wishLast(){ try { return Number(localStorage.getItem(WISH_KEY)) || 0; } catch(e){ return 0; } }
+function wishSetLast(ts){ try { localStorage.setItem(WISH_KEY, String(ts)); } catch(e){} }
+function wishLeftMs(){ return Math.max(0, wishLast() + WISH_COOLDOWN_MS - Date.now()); }
+function wishRefresh(){
+  const ta = wishEl('wishText'), btn = wishEl('wishSubmit');
+  const len = ta.value.length, left = wishLeftMs();
+  const inTg = !!(tg && tg.initData);
+  wishEl('wishCount').textContent = len + '/' + WISH_MAX;
+  wishEl('wishCount').classList.toggle('warn', len >= WISH_MAX);
+  btn.disabled = wishBusy || !ta.value.trim() || left > 0 || !inTg;
+  if (left > 0){
+    const sec = Math.ceil(left / 1000);
+    btn.textContent = 'Следующее — через ' + Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+  } else {
+    btn.textContent = wishBusy ? 'Отправляем…' : 'Отправить';
+  }
+  wishEl('wishHint').textContent = inTg ? 'Не чаще одного раза в 10 минут' : 'Отправка доступна только в Telegram';
+  if (left > 0 && !wishTimer) wishTimer = setInterval(wishRefresh, 1000);
+  if (left <= 0 && wishTimer){ clearInterval(wishTimer); wishTimer = 0; }
+}
+async function submitWish(){
+  if (wishBusy) return;
+  const err = wishEl('wishError'), ta = wishEl('wishText');
+  const text = ta.value.trim();
+  err.textContent = '';
+  if (!text){ err.textContent = 'Напишите, чего не хватает'; return; }
+  if (text.length > WISH_MAX){ err.textContent = 'Слишком длинное сообщение (максимум ' + WISH_MAX + ' символов)'; return; }
+  if (wishLeftMs() > 0){ wishRefresh(); return; }
+  wishBusy = true; wishRefresh();
+  try {
+    const res = await fetch('/api/product-requests', {
+      method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ text })
+    });
+    let data = {};
+    try { data = await res.json(); } catch(e){}
+    if (res.status === 429){
+      const retry = Number(data.retry_after) || WISH_COOLDOWN_MS / 1000;
+      wishSetLast(Date.now() - (WISH_COOLDOWN_MS - retry * 1000));    // подстраиваем таймер под сервер
+      err.textContent = data.error || 'Слишком часто. Попробуйте чуть позже';
+    } else if (!res.ok){
+      err.textContent = data.error || 'Не удалось отправить. Попробуйте позже';
+    } else {
+      wishSetLast(Date.now());
+      ta.value = '';
+      closeSheets();
+      showToast('Спасибо! Пожелание отправлено');
+    }
+  } catch(e){
+    err.textContent = 'Нет соединения. Проверьте интернет и попробуйте снова';
+  } finally {
+    wishBusy = false; wishRefresh();
+  }
+}
+wishEl('wishOpen').onclick = () => { wishEl('wishError').textContent = ''; openSheet('wishSheet'); wishRefresh(); };
+wishEl('wishText').addEventListener('input', () => { wishEl('wishError').textContent = ''; wishRefresh(); });
+wishEl('wishSubmit').onclick = submitWish;
+
+const VIEWED_KEY = 'rl_recent_viewed';
+const VIEWED_MAX = 10;
+function loadViewed(){
+  try {
+    const a = JSON.parse(localStorage.getItem(VIEWED_KEY) || '[]');
+    return Array.isArray(a) ? [...new Set(a.map(Number).filter(Number.isFinite))].slice(0, VIEWED_MAX) : [];
+  } catch(e){ return []; }
+}
+function saveViewed(ids){
+  try { localStorage.setItem(VIEWED_KEY, JSON.stringify(ids.slice(0, VIEWED_MAX))); } catch(e){}
+}
+let viewedTimer = 0;
+function trackViewed(id){
+  saveViewed([id, ...loadViewed().filter(x => x !== id)]);   // повторно открытый товар — в начало
+  clearTimeout(viewedTimer);
+  viewedTimer = setTimeout(renderViewed, 350);                // перерисуем, пока шторка товара открывается
+}
+function renderViewed(){
+  const block = document.getElementById('recentBlock');
+  const track = document.getElementById('recentTrack');
+  if (!block || !track) return;
+  if (!PRODUCTS.length){ block.hidden = true; return; }       // каталог ещё не загружен — ничего не трогаем
+  const byId = new Map(PRODUCTS.map(p => [p.id, p]));         // один проход по кэшу, без запросов к серверу
+  const ids = loadViewed();
+  const list = ids.map(id => byId.get(id)).filter(Boolean);
+  if (list.length !== ids.length) saveViewed(list.map(p => p.id));   // убрали товары, которых больше нет в каталоге
+  if (!list.length){ block.hidden = true; track.textContent = ''; return; }
+  track.innerHTML = list.map((p, i) => cardHTML(p, i)).join('');
+  attachCardHandlers(track);
+  block.hidden = false;
+}
+document.getElementById('recentTrack').addEventListener('click', onQuickAddClick, true);
+document.getElementById('recentClear').onclick = () => {
+  try { localStorage.removeItem(VIEWED_KEY); } catch(e){}
+  renderViewed();
+};
 
 /* =====================================================================
    БОКОВОЕ МЕНЮ КАТЕГОРИЙ
@@ -4702,6 +5242,289 @@ function menuPass(p){ return !menuFilter || menuFilter.test(p); }
   // объявления с истёкшим сроком исчезают сами: перечитываем при возврате в приложение и раз в 2 минуты
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
   setInterval(() => { if (document.visibilityState === 'visible') load(); }, 120000);
+})();
+
+// =====================================================================
+//  ТОП НЕДЕЛИ — рейтинг покупателей за текущую календарную неделю (с понедельника).
+//  Сервер отдаёт топ-10 с замаскированными именами и (если открыто из Telegram) точное место и сумму
+//  текущего пользователя — даже если он вне топ-10.
+// =====================================================================
+(function initWeeklyTop(){
+  const sheet = document.getElementById('topSheet');
+  const menuBtn = document.getElementById('menuTopBtn');
+  if (!sheet) return;
+  const $ = id => document.getElementById(id);
+  const MEDALS = { 1:'🥇', 2:'🥈', 3:'🥉' };
+  let busy = false, loaded = false;
+
+  const ddmm = (y, m, d) => String(d).padStart(2, '0') + '.' + String(m).padStart(2, '0');
+  function weekLabel(startIso, endIso){
+    const a = String(startIso).slice(0, 10).split('-').map(Number);
+    const e = String(endIso).slice(0, 10).split('-').map(Number);
+    if (a.length < 3 || e.length < 3 || a.some(isNaN) || e.some(isNaN)) return '';
+    const last = new Date(Date.UTC(e[0], e[1] - 1, e[2]) - 86400000);          // конец — следующий понедельник 00:00
+    return ddmm(a[0], a[1], a[2]) + ' – ' + ddmm(last.getUTCFullYear(), last.getUTCMonth() + 1, last.getUTCDate());
+  }
+  function leftLabel(sec){
+    const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+    if (d > 0) return d + ' д ' + h + ' ч';
+    if (h > 0) return h + ' ч ' + m + ' мин';
+    return Math.max(1, m) + ' мин';
+  }
+
+  function render(data){
+    $('wtSub').innerHTML = 'Неделя <b>' + weekLabel(data.week_start, data.week_end) + '</b> · до обновления: <b>'
+      + leftLabel(data.ends_in || 0) + '</b>';
+
+    const meBox = $('wtMe'), me = data.me;
+    meBox.hidden = false;
+    if (me){
+      meBox.className = 'wt-me';
+      meBox.innerHTML = 'Ваше место: <b>' + (me.place ? me.place : '—') + '</b>'
+        + '<span class="wt-sep">|</span>Ваша сумма покупок: <b>' + fmt(me.spent || 0) + '</b>';
+    } else {
+      meBox.className = 'wt-me wt-muted';
+      meBox.textContent = 'Откройте магазин из Telegram, чтобы увидеть своё место';
+    }
+
+    const list = $('wtList');
+    if (!data.top || !data.top.length){
+      list.innerHTML = '<div class="wt-empty">На этой неделе покупок пока нет.<br>Сделайте заказ — и вы в рейтинге!</div>';
+    } else {
+      list.innerHTML = data.top.map(r =>
+        '<div class="wt-row' + (r.place <= 3 ? ' p' + r.place : '') + (r.is_me ? ' me' : '') + '">'
+        + '<div class="wt-place">' + (MEDALS[r.place] || r.place) + '</div>'
+        + '<div class="wt-name">' + escHtml(r.name) + (r.is_me ? '<small>ВЫ</small>' : '') + '</div>'
+        + '<div class="wt-sum">' + fmt(r.spent) + '</div>'
+        + '</div>').join('');
+    }
+
+    const bonuses = data.bonuses || [];
+    $('wtBonus').hidden = !bonuses.length;
+    $('wtBonusList').innerHTML = bonuses.map(b =>
+      '<li><span>' + escHtml(b.place) + '</span><span>' + escHtml(b.bonus) + '</span></li>').join('');
+  }
+
+  async function load(){
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await fetch('/api/leaderboard/weekly', { cache: 'no-store' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      render(await r.json());
+      loaded = true;
+    } catch(e){
+      if (!loaded){
+        $('wtList').innerHTML = '<div class="wt-empty">Не удалось загрузить рейтинг.<br>Попробуйте открыть окно ещё раз.</div>';
+      }
+      showToast('Не удалось обновить рейтинг', 'error');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openTop(){
+    openSheet('topSheet');
+    load();                                   // обновляем при каждом открытии
+  }
+
+  menuBtn?.addEventListener('click', () => {
+    if ($('sidebarMenu')?.classList.contains('active')) $('menuClose')?.click();
+    openTop();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sheet.classList.contains('open')) load();
+  });
+  window.openWeeklyTop = openTop;             // можно вызвать из других модулей
+})();
+
+// ---------- Колесо удачи ----------
+// Результат определяет сервер (POST /api/wheel/spin); здесь — только отрисовка и анимация.
+(function(){
+  const $ = id => document.getElementById(id);
+  const menuBtn = $('menuWheelBtn'), disc = $('whDisc'), spinBtn = $('whSpinBtn');
+  if (!menuBtn || !disc || !spinBtn) return;
+
+  const COLORS = ['#9E0F1A', '#1E1013', '#C4141F', '#2A151A'];
+  const SPIN_MS = 5400;
+  let rot = 0, spinning = false, drawnKey = null;
+
+  const reduced = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const impact = t => { try { tg?.HapticFeedback?.impactOccurred(t || 'light'); } catch(e){} };
+  const notify = k => { try { tg?.HapticFeedback?.notificationOccurred(k); } catch(e){} };
+  const icon = p => ({ percent:'🏷️', free_delivery:'🚚', gift:'🎁' })[p.kind] || '🔁';
+
+  function sectorLabel(p){
+    const t = String(p.title || '');
+    if (t.length <= 13) return t;
+    return p.kind === 'percent' ? '−' + p.value + '%' : p.kind === 'free_delivery' ? 'Доставка' : p.kind === 'gift' ? 'Подарок' : 'Ещё раз';
+  }
+  function polar(r, deg){
+    const a = deg * Math.PI / 180;
+    return [(r * Math.sin(a)).toFixed(3), (-r * Math.cos(a)).toFixed(3)];   // 0° — вверх, по часовой стрелке
+  }
+
+  function drawWheel(prizes){
+    const key = prizes.map(p => p.id + ':' + p.title + ':' + p.value).join('|');
+    if (key === drawnKey) return;
+    drawnKey = key;
+    rot = 0;
+    disc.style.transition = 'none';
+    disc.style.transform = 'rotate(0deg)';
+    if (!prizes.length){ disc.innerHTML = '<div class="wt-empty">Призы скоро появятся</div>'; return; }
+    const n = prizes.length, a = 360 / n, fs = n > 8 ? 6.4 : 7.8;
+    let svg = '<svg viewBox="-100 -100 200 200" aria-hidden="true">';
+    prizes.forEach((p, i) => {
+      let fill = COLORS[i % 4];
+      if (n > 1 && i === n - 1 && n % 4 === 1) fill = COLORS[2];     // последний сектор не должен совпасть цветом с первым
+      if (n === 1){
+        svg += `<circle r="100" fill="${fill}"/>`;
+      } else {
+        const [x1, y1] = polar(100, (i - .5) * a), [x2, y2] = polar(100, (i + .5) * a);
+        svg += `<path d="M0 0L${x1} ${y1}A100 100 0 0 1 ${x2} ${y2}Z" fill="${fill}" stroke="rgba(255,90,99,.35)" stroke-width=".6"/>`;
+      }
+      const ang = i * a, flip = ang > 180.001 && ang < 359.999;   // левая половина: переворачиваем, чтобы текст не был вверх ногами
+      svg += flip
+        ? `<g transform="rotate(${(ang + 90).toFixed(3)})"><text x="-90" y="${(fs * .35).toFixed(2)}" text-anchor="start" font-size="${fs}">${escHtml(sectorLabel(p))}</text></g>`
+        : `<g transform="rotate(${(ang - 90).toFixed(3)})"><text x="90" y="${(fs * .35).toFixed(2)}" text-anchor="end" font-size="${fs}">${escHtml(sectorLabel(p))}</text></g>`;
+    });
+    svg += '<circle r="99.4" fill="none" stroke="rgba(255,90,99,.5)" stroke-width="1.2"/></svg>';
+    disc.innerHTML = svg;
+  }
+
+  function render(){
+    const w = wheelInfo, sub = $('whSub'), note = $('whNote');
+    if (!w){
+      sub.textContent = 'Загрузка…';
+      spinBtn.disabled = true;
+      return;
+    }
+    drawWheel(w.prizes || []);
+    const n = Number(w.spin_count) || 0;
+    if (!w.authorized) sub.textContent = 'Откройте магазин из Telegram, чтобы крутить колесо';
+    else if (!w.enabled) sub.textContent = 'Колесо удачи временно отключено';
+    else sub.innerHTML = n > 0 ? `Доступно попыток: <b>${n}</b>` : 'Попыток пока нет';
+    spinBtn.textContent = spinning ? 'Крутим…' : (n > 0 ? `Крутить (осталось: ${n})` : 'Нет попыток');
+    spinBtn.disabled = spinning || n <= 0 || !w.authorized || !w.enabled || !(w.prizes || []).length;
+    note.textContent = w.min_order > 0
+      ? `Одна попытка начисляется за каждый заказ от ${fmt(w.min_order)}, принятый магазином.`
+      : 'Одна попытка начисляется за каждый принятый заказ.';
+    const cps = w.coupons || [];
+    $('whCoupons').hidden = !cps.length;
+    $('whCouponList').innerHTML = cps.map(c =>
+      `<div class="wh-cp"><span class="wh-cp-ico">${icon(c)}</span><div class="wh-cp-body">`
+      + `<div class="wh-cp-title">${escHtml(c.title)}</div><div class="wh-cp-sub">${escHtml(couponHint(c))}</div></div>`
+      + `<span class="wh-cp-code">${escHtml(c.code)}</span></div>`).join('');
+    renderWheelBadges();
+  }
+
+  function animateTo(deg, ms){
+    return new Promise(resolve => {
+      let done = false;
+      const fin = () => { if (done) return; done = true; disc.removeEventListener('transitionend', onEnd); resolve(); };
+      const onEnd = e => { if (e.target === disc && e.propertyName === 'transform') fin(); };
+      disc.addEventListener('transitionend', onEnd);
+      setTimeout(fin, ms + 600);                           // страховка, если transitionend не придёт
+      disc.style.transition = `transform ${ms}ms cubic-bezier(.12,.6,.06,1)`;   // плавный разгон и долгое замедление
+      void disc.offsetWidth;
+      disc.style.transform = `rotate(${deg}deg)`;
+    });
+  }
+
+  function showResult(data){
+    const p = data.prize, c = data.coupon;
+    let ico, kicker, text;
+    if (p.kind === 'retry'){
+      ico = '🔁'; kicker = 'Не повезло';
+      text = p.refunded ? 'Попытка вернулась — крутите ещё раз!' : 'В этот раз без приза. В следующий раз повезёт!';
+    } else {
+      ico = icon(p); kicker = 'Вы выиграли';
+      text = p.kind === 'gift' && p.gift_text ? `<b>${escHtml(p.gift_text)}</b><br>` : '';
+      text += 'Купон сохранён — выберите его в корзине при оформлении заказа.';
+      if (c && c.expires_at){ const d = new Date(c.expires_at); if (!isNaN(d)) text += `<br>Действует до ${d.toLocaleDateString('ru-RU')}.`; }
+    }
+    $('whResIco').textContent = ico;
+    $('whResKicker').textContent = kicker;
+    $('whResTitle').textContent = p.title;
+    $('whResText').innerHTML = text;
+    const left = Number(data.spin_count) || 0, again = $('whResAgain');
+    again.hidden = left <= 0;
+    again.textContent = `Крутить ещё (осталось: ${left})`;
+    $('whResult').classList.add('open');
+  }
+  function closeResult(){ $('whResult').classList.remove('open'); }
+
+  async function spin(){
+    if (spinning || !wheelInfo || !(Number(wheelInfo.spin_count) > 0)) return;
+    spinning = true;
+    render();
+    impact('medium');
+    let data;
+    try {
+      const r = await fetch('/api/wheel/spin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Не удалось прокрутить колесо');
+    } catch(e){
+      spinning = false;
+      showToast(e.message, 'error');
+      notify('error');
+      await loadWheelInfo();
+      render();
+      return;
+    }
+    let idx = wheelInfo.prizes.findIndex(p => p.id === data.prize.id);
+    if (idx < 0){                                          // призы поменяли в админке: подтягиваем актуальные секторы
+      await loadWheelInfo();
+      drawWheel(wheelInfo.prizes);
+      idx = wheelInfo.prizes.findIndex(p => p.id === data.prize.id);
+      if (idx < 0) idx = Math.floor(Math.random() * Math.max(1, wheelInfo.prizes.length));
+    }
+    const n = Math.max(1, wheelInfo.prizes.length), a = 360 / n;
+    const jitter = (Math.random() * 2 - 1) * a * 0.36;     // останавливаемся не строго по центру сектора
+    const quick = reduced();
+    const target = Math.ceil(rot / 360) * 360 + (quick ? 0 : (5 + Math.floor(Math.random() * 2)) * 360)
+                 + ((360 - idx * a) % 360) + jitter;
+    rot = target;
+    await animateTo(target, quick ? 500 : SPIN_MS);
+    spinning = false;
+    wheelInfo.spin_count = data.spin_count;
+    if (data.coupon) wheelInfo.coupons = [data.coupon].concat(wheelInfo.coupons || []);
+    notify(data.prize.kind === 'retry' ? 'warning' : 'success');
+    render();
+    showResult(data);
+    loadWheelInfo().then(render);                          // сверяемся с сервером
+  }
+
+  function openWheel(){
+    openSheet('wheelSheet');
+    render();
+    loadWheelInfo().then(() => { if (!spinning) render(); });
+  }
+
+  spinBtn.addEventListener('click', spin);
+  menuBtn.addEventListener('click', () => {
+    if ($('sidebarMenu')?.classList.contains('active')) $('menuClose')?.click();
+    openWheel();
+  });
+  $('whResCatalog').addEventListener('click', () => {
+    closeResult();
+    closeSheets();
+    document.querySelector('.cat-reset')?.click();         // сбросить фильтр меню («Все товары»)
+    document.querySelector('.chip[data-cat="Все"]')?.click();
+    const w = $('searchWrap');
+    if (w) window.scrollTo({ top: Math.max(0, w.getBoundingClientRect().top + window.scrollY - 70), behavior: 'smooth' });
+  });
+  $('whResAgain').addEventListener('click', () => { closeResult(); setTimeout(spin, 250); });
+  $('whResult').addEventListener('click', e => { if (e.target === $('whResult')) closeResult(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && $('wheelSheet').classList.contains('open') && !spinning){
+      loadWheelInfo().then(render);
+    }
+  });
+  try {                                                    // кнопка «Крутить колесо» из сообщения бота открывает ?open=wheel
+    if (new URLSearchParams(location.search).get('open') === 'wheel') setTimeout(openWheel, 700);
+  } catch(e){}
+  window.openWheel = openWheel;
 })();
 </script>
 </body>
