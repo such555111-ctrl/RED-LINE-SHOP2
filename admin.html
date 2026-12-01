@@ -567,6 +567,114 @@
   #list.rendered .card{animation:none;}
   .card,.order-card{contain:layout paint;content-visibility:auto;contain-intrinsic-size:auto 190px;}
   .rl-hero-av::before{animation-iteration-count:2;}
+
+  /* ===== Товары: разделы → категории → товары ===== */
+  :root{--warn:#F2B544;--one:#FF8A3D;--out:#FF5A66;--low:#CDBB86;}
+  .pv-tools{position:sticky;top:0;z-index:30;margin:0 -20px;padding:10px 20px 10px;background:linear-gradient(180deg,rgba(7,3,4,.97) 78%,rgba(7,3,4,0));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);}
+  .pv-searchrow{display:flex;gap:8px;align-items:center;}
+  .pv-back{flex:0 0 44px;height:44px;border-radius:14px;border:1.5px solid var(--line);background:var(--bg-elev);color:var(--text);font-size:24px;line-height:1;cursor:pointer;padding:0 0 3px;display:flex;align-items:center;justify-content:center;}
+  .pv-back[hidden]{display:none;}
+  .pv-back:active{transform:scale(.92);}
+  .pv-search{position:relative;flex:1;min-width:0;display:block;margin:0;padding:0;text-transform:none;letter-spacing:0;font-size:inherit;border-radius:14px;border:1.5px solid var(--line);background:var(--bg-elev);transition:border-color .2s var(--ease),box-shadow .2s var(--ease);}
+  .pv-search:focus-within{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-dim);}
+  .pv-search svg{position:absolute;left:14px;top:50%;width:18px;height:18px;margin-top:-9px;stroke:var(--muted);fill:none;stroke-width:2;stroke-linecap:round;pointer-events:none;}
+  .pv-search input[type=text]{border:0;background:transparent;box-shadow:none;height:41px;padding:0 40px 0 40px;font-size:16px;border-radius:14px;}
+  .pv-search input[type=text]:focus{box-shadow:none;}
+  .pv-clear{position:absolute;right:6px;top:50%;margin-top:-15px;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:var(--text);font-size:16px;line-height:1;cursor:pointer;padding:0;}
+  .pv-clear[hidden]{display:none;}
+  .pv-chips{display:flex;gap:8px;margin-top:10px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px;}
+  .pv-chips::-webkit-scrollbar{display:none;}
+  .pv-chip{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--muted);font-family:var(--font-body);font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .18s var(--ease);}
+  .pv-chip b{font-weight:800;color:var(--text);}
+  .pv-chip:active{transform:scale(.94);}
+  .pv-chip.active{background:var(--grad);border-color:transparent;color:#fff;box-shadow:0 4px 16px rgba(230,36,48,.28);}
+  .pv-chip.active b{color:#fff;}
+  .pv-chip.f-warn:not(.active) b{color:var(--warn);}
+  .pv-chip.f-one:not(.active) b{color:var(--one);}
+  .pv-chip.f-out:not(.active) b{color:var(--out);}
+
+  .pv-sum{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;}
+  .pv-sum .w{color:var(--warn);} .pv-sum .o{color:var(--out);}
+
+  .pp{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:700;white-space:nowrap;}
+  .pp.warn{color:var(--warn);} .pp.out{color:var(--out);}
+
+  .pv-all{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 14px;padding:18px 18px;margin:6px 0 4px;border:1.5px solid var(--line);border-radius:18px;background:linear-gradient(135deg,rgba(230,36,48,.16),var(--bg-elev) 70%);cursor:pointer;transition:transform .15s var(--ease),border-color .2s;}
+  .pv-all:active,.pv-tile:active{transform:scale(.98);}
+  .pv-all:hover,.pv-tile:hover{border-color:rgba(230,36,48,.45);}
+  .pv-all-t{font-family:var(--font-display);font-size:21px;font-weight:600;letter-spacing:.02em;}
+  .pv-all-m{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13px;color:var(--text);}
+
+  .pv-sec{font-family:var(--font-display);font-size:13px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:26px 2px 10px;}
+  .pv-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+  .pv-tile{position:relative;display:flex;flex-direction:column;gap:10px;min-height:112px;padding:15px 14px 14px;border:1.5px solid var(--line);border-radius:18px;background:var(--bg-elev);cursor:pointer;transition:transform .15s var(--ease),border-color .2s;}
+  .pv-tile.has-out{border-color:rgba(255,90,102,.38);}
+  .pv-tile.has-warn{border-color:rgba(242,181,68,.34);}
+  .pv-tile-name{font-family:var(--font-display);font-size:17px;font-weight:600;line-height:1.15;padding-right:42px;hyphens:none;}
+  .pv-tile-meta{margin-top:auto;display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12.5px;color:var(--muted);align-items:center;}
+  .pv-plus{position:absolute;top:11px;right:11px;width:34px;height:34px;border-radius:50%;border:0;background:var(--grad);color:#fff;font-size:22px;line-height:1;padding:0 0 2px;cursor:pointer;box-shadow:0 4px 14px rgba(230,36,48,.35);display:flex;align-items:center;justify-content:center;}
+  .pv-plus:active{transform:scale(.88);}
+  @media (max-width:340px){.pv-grid{grid-template-columns:1fr;}}
+
+  .pv-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:8px 0 14px;}
+  .pv-h-title{font-family:var(--font-display);font-size:26px;font-weight:600;line-height:1.1;overflow-wrap:anywhere;}
+  .pv-h-sub{display:flex;flex-wrap:wrap;gap:3px 10px;font-size:12.5px;color:var(--muted);margin-top:6px;}
+  .pv-addbtn{flex:0 0 auto;height:38px;padding:0 15px;border:0;border-radius:999px;background:var(--grad);color:#fff;font-family:var(--font-body);font-size:13px;font-weight:800;cursor:pointer;box-shadow:0 4px 14px rgba(230,36,48,.3);}
+  .pv-addbtn:active{transform:scale(.94);}
+  .pv-subs{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -20px 14px;padding:0 20px 2px;}
+  .pv-subs::-webkit-scrollbar{display:none;}
+  .pv-found{font-size:12.5px;color:var(--muted);margin:6px 2px 12px;}
+  mark{background:rgba(230,36,48,.38);color:#fff;border-radius:4px;padding:0 2px;}
+
+  .pcard{background:var(--bg-elev);border:1.5px solid var(--line);border-left-width:4px;border-radius:16px;padding:14px;margin-bottom:12px;}
+  .pcard.st-out{border-left-color:var(--out);}
+  .pcard.st-one{border-left-color:var(--one);}
+  .pcard.st-last,.pcard.st-partial{border-left-color:var(--warn);}
+  .pcard.st-low{border-left-color:var(--low);}
+  .pcard.st-ok{border-left-color:var(--lime);}
+  .pcard.st-untracked{border-left-color:var(--line);}
+  .pc-top{display:flex;gap:13px;}
+  .pc-thumb{width:74px;height:74px;flex:0 0 auto;border-radius:12px;background-size:cover;background-position:center;background-color:var(--bg-elev-2);border:1px solid var(--line);}
+  .pc-info{flex:1;min-width:0;}
+  .pc-title{font-family:var(--font-heading);font-size:15px;font-weight:800;line-height:1.25;overflow-wrap:anywhere;}
+  .pc-meta{font-size:12.5px;color:var(--muted);margin-top:3px;line-height:1.45;}
+  .pc-meta b{color:var(--text);font-weight:700;}
+  .pc-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+  .spill{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border-radius:999px;font-size:11.5px;font-weight:800;border:1.5px solid currentColor;white-space:nowrap;}
+  .spill.out{color:var(--out);background:rgba(255,90,102,.12);}
+  .spill.one{color:var(--one);background:rgba(255,138,61,.13);}
+  .spill.last,.spill.partial{color:var(--warn);background:rgba(242,181,68,.12);}
+  .spill.low{color:var(--low);background:rgba(205,187,134,.1);}
+  .spill.ok{color:var(--lime);background:rgba(127,217,154,.1);}
+  .spill.untracked,.spill.plain{color:var(--muted);background:transparent;border-color:var(--line);}
+  .pc-warnline{font-size:12px;color:var(--warn);margin-top:10px;line-height:1.5;}
+  .pc-warnline .z{color:var(--out);}
+  .pc-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:11px 14px;border:1.5px solid var(--line);border-radius:12px;background:rgba(255,255,255,.03);color:var(--text);font-family:var(--font-body);font-size:13px;font-weight:700;cursor:pointer;text-align:left;}
+  .pc-toggle .ch{transition:transform .25s var(--ease);color:var(--muted);font-size:16px;line-height:1;}
+  .pc-toggle[aria-expanded=true] .ch{transform:rotate(180deg);}
+  .pc-flavors[hidden]{display:none;}
+  .pcard .stock-row{margin-top:8px;}
+  .pcard .stock-row.fl-out{border-color:rgba(255,90,102,.4);}
+  .pcard .stock-row.fl-one{border-color:rgba(255,138,61,.45);}
+  .pcard .stock-row.fl-last{border-color:rgba(242,181,68,.4);}
+  .pcard .stock-label{display:block;}
+  .pcard .pc-actions{display:flex;gap:8px;margin-top:12px;}
+  .pcard .pc-actions .btn-outline,.pcard .pc-actions .btn-danger{padding:9px 14px;font-size:10px;}
+  .stock-state.one{color:var(--one);} .stock-state.one i{background:var(--one);box-shadow:0 0 8px rgba(255,138,61,.6);}
+  .stock-state.last{color:var(--warn);} .stock-state.last i{background:var(--warn);box-shadow:0 0 8px rgba(242,181,68,.6);}
+  .stock-state.low{color:var(--low);} .stock-state.low i{background:var(--low);box-shadow:none;}
+  .stock-state.out{color:var(--out);} .stock-state.out i{background:var(--out);}
+  .pv-empty{text-align:center;color:var(--muted);font-size:13.5px;line-height:1.6;padding:44px 12px;}
+  .pv-empty .btn{margin-top:16px;}
+  /* вкладки — одной строкой с прокруткой, чтобы поиск и список были сразу под рукой */
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;gap:2px;}
+  .tabs::-webkit-scrollbar{display:none;}
+  .tabs .tabs-break{display:none;}
+  .tab-btn{flex:0 0 auto;font-size:11px;padding:11px 14px;}
+  .stat-row{gap:8px;margin-bottom:14px;}
+  .stat-card{padding:11px 10px;}
+  .stat-num{font-size:22px;}
+  @media (prefers-reduced-motion:reduce){.pc-toggle .ch,.pv-all,.pv-tile{transition:none;}}
 </style>
 </head>
 <body>
@@ -620,6 +728,17 @@
     <button class="tab-btn" data-tab="settings">⚙️ Настройки</button>
   </div>
   <div class="muted" id="countLabel"></div>
+  <div id="prodTools" class="pv-tools" style="display:none;">
+    <div class="pv-searchrow">
+      <button type="button" class="pv-back" id="pvBack" aria-label="Назад" hidden>‹</button>
+      <label class="pv-search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input type="text" id="pvSearch" inputmode="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Найти товар, вкус, бренд…">
+        <button type="button" class="pv-clear" id="pvClear" aria-label="Очистить поиск" hidden>×</button>
+      </label>
+    </div>
+    <div class="pv-chips" id="pvChips"></div>
+  </div>
   <div id="list" style="margin-top:16px;"></div>
 </div>
 
@@ -648,7 +767,8 @@
     <div class="row">
       <div>
         <label>Категория</label>
-        <input type="text" id="fCategory" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Поды">
+        <input type="text" id="fCategory" autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" placeholder="Поды" list="catListAdm">
+        <datalist id="catListAdm"></datalist>
       </div>
       <div>
         <label>Цена, ₽</label>
@@ -958,7 +1078,10 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
     if (btn.dataset.tab === currentTab) return;
     document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
     btn.classList.add('active');
+    btn.scrollIntoView({ inline:'center', block:'nearest' });
     currentTab = btn.dataset.tab;
+    document.getElementById('prodTools').style.display = currentTab === 'products' ? '' : 'none';
+    if (currentTab !== 'products') document.getElementById('countLabel').innerHTML = '';
     document.getElementById('addBtn').style.display = (currentTab === 'products' || currentTab === 'promos' || currentTab === 'announcements') ? 'flex' : 'none';
     document.getElementById('viewTitle').textContent = TAB_TITLES[currentTab] || '';
     if (currentTab === 'products'){
@@ -1040,36 +1163,228 @@ async function loadProducts(){
   updateStats();
 }
 
+// ===== Товары: разделы → категории → товары, поиск, метки остатков =====
+// Разделы совпадают с боковым меню витрины (MENU_MAP в index.html). Новые категории попадают в «Другое» сами.
+const PV_GROUPS = [
+  { label:'Всё для вейпа', cats:['Одноразки','Жидкость','Поды','Расходники','Ватки'] },
+  { label:'Жевательный табак', cats:['Шайбы'] },
+  { label:'Импортные сигареты / сигариллы', cats:['Сигареты'] }
+];
+const PV_OTHER = 'Другое';
+const pv = { cat:null, sub:'Все', q:'', f:'all' };   // cat: null = главная, '*' = все товары, иначе название категории
+const pvOpen = new Map();                              // id товара → раскрыт ли список вкусов (ручной выбор)
+const pvNrm = s => String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е');
+const pvHas = p => Array.isArray(p.variants) && p.variants.length > 0;
+const pvCat = p => (p.category || '').trim() || 'Без категории';
+const pvSubOf = p => p.subcategory || 'Другие';
+const pvInCat = c => products.filter(p => pvCat(p) === c);
+const pvGoods = n => `${n} ${ruPlural(n, 'товар', 'товара', 'товаров')}`;
+
+// Состояние остатка: out — нет, one — остался 1, last — заканчивается (≤3), partial — часть вкусов закончилась, low — мало (≤10)
+function pvStatus(p){
+  const hv = pvHas(p);
+  const arr = hv ? p.variants.map(v => v.stock) : [p.stock];
+  const tracked = arr.filter(s => s != null);
+  if (!tracked.length) return { key:'untracked', text:'Учёт не ведётся', rank:6, total:null, bad:[] };
+  const total = tracked.reduce((a, s) => a + Math.max(0, s), 0);
+  const outN = tracked.filter(s => s <= 0).length;
+  const bad = hv ? p.variants.filter(v => v.stock != null && v.stock <= 3).sort((a, b) => a.stock - b.stock) : [];
+  if (outN === arr.length) return { key:'out', text:'Нет в наличии', rank:0, total:0, bad };
+  if (tracked.length === arr.length && total === 1) return { key:'one', text:'Остался 1 шт.', rank:1, total, bad };
+  if (tracked.some(s => s > 0 && s <= 3)) return { key:'last', text:'Заканчивается', rank:2, total, bad };
+  if (outN > 0) return { key:'partial', text:`Нет вкусов: ${outN}`, rank:3, total, bad };
+  if (total <= 10) return { key:'low', text:'Мало', rank:4, total, bad };
+  return { key:'ok', text:'В наличии', rank:5, total, bad };
+}
+const pvIsWarn = st => st.key === 'one' || st.key === 'last' || st.key === 'partial';
+function pvCount(list){
+  const c = { n:list.length, warn:0, out:0, one:0 };
+  list.forEach(p => { const s = pvStatus(p); if (s.key === 'out') c.out++; else if (pvIsWarn(s)){ c.warn++; if (s.key === 'one') c.one++; } });
+  return c;
+}
+const pvPills = c => (c.warn ? `<span class="pp warn">⚠ ${c.warn} заканч.</span>` : '') + (c.out ? `<span class="pp out">× ${c.out} нет</span>` : '');
+
+function pvMatch(p, q){
+  const t = pvNrm(q).split(/\s+/).filter(Boolean);
+  if (!t.length) return true;
+  const flav = pvHas(p) ? p.variants.map(v => v.name) : (p.sizes || []);
+  const hay = pvNrm([p.name, p.category, p.subcategory, p.sku, p.article, p.code].concat(flav).join(' '));
+  return t.every(x => hay.includes(x));
+}
+function pvFilterOK(p){
+  if (pv.f === 'all') return true;
+  const s = pvStatus(p);
+  return pv.f === 'warn' ? pvIsWarn(s) : s.key === pv.f;
+}
+function hl(text, q){
+  const t = String(text == null ? '' : text);
+  const tokens = pvNrm(q).split(/\s+/).filter(Boolean);
+  if (!tokens.length) return vEsc(t);
+  const n = pvNrm(t);
+  for (const tok of [pvNrm(q).trim(), ...tokens]){
+    const i = n.indexOf(tok);
+    if (i >= 0) return vEsc(t.slice(0, i)) + '<mark>' + vEsc(t.slice(i, i + tok.length)) + '</mark>' + vEsc(t.slice(i + tok.length));
+  }
+  return vEsc(t);
+}
+
+// список, который сейчас показан
+function pvVisible(){
+  let list = (pv.cat && pv.cat !== '*') ? pvInCat(pv.cat) : products.slice();
+  if (pv.cat && pv.cat !== '*' && pv.sub !== 'Все') list = list.filter(p => pvSubOf(p) === pv.sub);
+  list = list.filter(p => pvMatch(p, pv.q) && pvFilterOK(p));
+  if (pv.f !== 'all') list = list.map((p, i) => [p, i]).sort((a, b) => pvStatus(a[0]).rank - pvStatus(b[0]).rank || a[1] - b[1]).map(x => x[0]);
+  return list;
+}
+// вкусы раскрываем сами, если нашли по вкусу или включён фильтр «заканчивается»
+function pvAutoOpen(p){
+  if (!pvHas(p)) return false;
+  if (pv.q && !pvMatch({ name:p.name, category:p.category, subcategory:p.subcategory, sku:p.sku }, pv.q)) return true;
+  return pv.f !== 'all';
+}
+function pvIsOpen(p){ const o = pvOpen.get(p.id); return o === undefined ? pvAutoOpen(p) : o; }
+
 function adminCardHTML(p){
-    const cover = (p.images && p.images.length) ? p.images[0] : p.image;
-    const photoCount = (p.images && p.images.length) ? p.images.length : (p.image ? 1 : 0);
-    const badgeTag = p.badge && BADGE_LABELS[p.badge] ? ` · <span style="color:var(--accent);">${BADGE_LABELS[p.badge]}</span>` : '';
-    return `
-    <div class="card" data-card="${p.id}">
-      <div class="thumb" style="${cover ? `background-image:url('${thumbU(cover,240)}')` : `background:${SWATCHES[p.swatch % SWATCHES.length]}`}"></div>
-      <div class="card-body">
-        <div class="card-title">${p.name || '(без названия)'}</div>
-        <div class="card-sub">${p.category || '—'}${p.subcategory ? ' › ' + p.subcategory : ''} · ${priceLineHTML(p)}${badgeTag}</div>
-        <div class="card-sub">${p.cost_price != null ? `Закупка: ${fmt(p.cost_price)} · Прибыль с шт.: <b style="color:${p.unit_profit < 0 ? 'var(--danger)' : 'var(--lime)'};">${fmt(p.unit_profit)}</b>` : 'Закупочная цена не указана'}</div>
-        ${(p.variants && p.variants.length) ? '' : `<div class="card-sub">Вкусы / цвета: ${(p.sizes||[]).join(', ')}</div>`}
-        <div class="card-sub">${photoCount ? `Фото: ${photoCount}` : 'Без фото'}</div>
-        ${(p.variants && p.variants.length) ? variantsRowHTML(p) : stockRowHTML(p)}
-        <div class="card-actions">
-          <button class="btn-outline btn-icon-label" data-edit="${p.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Изменить</button>
-          <button class="btn-danger btn-icon-label" data-del="${p.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>Удалить</button>
+  const cover = (p.images && p.images.length) ? p.images[0] : p.image;
+  const photoCount = (p.images && p.images.length) ? p.images.length : (p.image ? 1 : 0);
+  const st = pvStatus(p), hv = pvHas(p), q = pv.q;
+  const badgeTag = p.badge && BADGE_LABELS[p.badge] ? ` · <span style="color:var(--accent-soft);">${BADGE_LABELS[p.badge]}</span>` : '';
+  const sub = pvSubOf(p) !== 'Другие' ? ' › ' + hl(p.subcategory, q) : '';
+  const profit = p.cost_price != null
+    ? `Закупка ${fmt(p.cost_price)} · прибыль <b style="color:${p.unit_profit < 0 ? 'var(--danger)' : 'var(--lime)'};">${fmt(p.unit_profit)}</b>`
+    : 'Закупочная цена не указана';
+  const open = hv && pvIsOpen(p);
+  const totalTxt = st.total == null ? 'у части вкусов учёт не ведётся' : `${st.total} шт.`;
+  const bad = st.bad.slice(0, 4).map(v => `${vEsc(v.name)} <b class="${v.stock <= 0 ? 'z' : ''}">${v.stock}</b>`).join(' · ');
+  const more = st.bad.length > 4 ? ` · ещё ${st.bad.length - 4}` : '';
+  return `
+  <div class="pcard st-${st.key}" data-card="${p.id}">
+    <div class="pc-top">
+      <div class="pc-thumb" style="${cover ? `background-image:url('${thumbU(cover, 240)}')` : `background:${SWATCHES[p.swatch % SWATCHES.length]}`}"></div>
+      <div class="pc-info">
+        <div class="pc-title">${hl(p.name || '(без названия)', q)}</div>
+        <div class="pc-meta">${hl(pvCat(p), q)}${sub}</div>
+        <div class="pc-meta"><b>${priceLineHTML(p)}</b>${badgeTag}</div>
+        <div class="pc-meta">${profit}</div>
+        <div class="pc-pills">
+          <span class="spill ${st.key}">${st.key === 'out' ? '×' : st.key === 'ok' ? '✓' : st.key === 'untracked' ? '' : '⚠'} ${st.text}</span>
+          ${st.total != null && st.key !== 'out' ? `<span class="spill plain">${st.total} шт.</span>` : ''}
+          <span class="spill plain">${photoCount ? `Фото: ${photoCount}` : 'Без фото'}</span>
         </div>
       </div>
     </div>
-  `;
+    ${hv ? `
+      ${(!open && bad) ? `<div class="pc-warnline">⚠ ${bad}${more}</div>` : ''}
+      <button type="button" class="pc-toggle" data-pv-toggle="${p.id}" aria-expanded="${open}">
+        <span>Остаток по вкусам · всего: ${totalTxt}</span><span class="ch">▾</span>
+      </button>
+      <div class="pc-flavors" ${open ? '' : 'hidden'}>${variantsRowHTML(p)}</div>
+    ` : `${(p.sizes && p.sizes.length) ? `<div class="pc-meta" style="margin-top:10px;">Вкусы / цвета: ${(p.sizes || []).map(s => hl(s, q)).join(', ')}</div>` : ''}${stockRowHTML(p)}`}
+    <div class="pc-actions">
+      <button class="btn-outline btn-icon-label" data-edit="${p.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Изменить</button>
+      <button class="btn-danger btn-icon-label" data-del="${p.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16"/><path d="M6 7l1 13a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-13"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg>Удалить</button>
+    </div>
+  </div>`;
+}
+
+// --- главная: «Все товары» + разделы с плитками категорий
+function pvHomeHTML(){
+  const map = new Map();
+  products.forEach(p => { const c = pvCat(p); if (!map.has(c)) map.set(c, []); map.get(c).push(p); });
+  const tile = name => {
+    const c = pvCount(map.get(name) || []);
+    return `<div class="pv-tile ${c.out ? 'has-out' : c.warn ? 'has-warn' : ''}" data-pv-cat="${vEsc(name)}" role="button" tabindex="0">
+      <div class="pv-tile-name">${vEsc(name)}</div>
+      <button type="button" class="pv-plus" data-pv-add="${vEsc(name)}" aria-label="Добавить товар в «${vEsc(name)}»">+</button>
+      <div class="pv-tile-meta"><span>${pvGoods(c.n)}</span>${pvPills(c)}</div>
+    </div>`;
+  };
+  const known = new Set();
+  let html = '';
+  const all = pvCount(products);
+  html += `<div class="pv-all" data-pv-cat="*" role="button" tabindex="0">
+    <span class="pv-all-t">Все товары</span>
+    <span class="pv-all-m"><span>${pvGoods(all.n)}</span>${pvPills(all)}</span>
+  </div>`;
+  PV_GROUPS.forEach(g => {
+    g.cats.forEach(c => known.add(c));
+    html += `<div class="pv-sec">${vEsc(g.label)}</div><div class="pv-grid">${g.cats.map(tile).join('')}</div>`;
+  });
+  const rest = [...map.keys()].filter(c => !known.has(c));
+  if (rest.length) html += `<div class="pv-sec">${PV_OTHER}</div><div class="pv-grid">${rest.map(tile).join('')}</div>`;
+  return html;
+}
+
+function pvCardsHTML(list, groupByCat){
+  if (!groupByCat) return list.map(adminCardHTML).join('');
+  let html = '', last = null;
+  list.forEach(p => {
+    const c = pvCat(p);
+    if (c !== last){ html += `<div class="pv-sec" style="margin-top:${last === null ? 6 : 22}px;">${vEsc(c)}</div>`; last = c; }
+    html += adminCardHTML(p);
+  });
+  return html;
+}
+
+function pvBodyHTML(){
+  if (!products.length)
+    return '<div class="pv-empty">Пока нет ни одного товара.<br>Нажмите «+», чтобы добавить первый.</div>';
+  const searching = !!pv.q.trim() || pv.f !== 'all';
+  if (pv.cat === null && !searching) return pvHomeHTML();
+
+  const inCat = pv.cat && pv.cat !== '*';
+  const list = pvVisible();
+  let head = '';
+  if (inCat){
+    const c = pvCount(pvInCat(pv.cat));
+    head += `<div class="pv-head"><div><div class="pv-h-title">${vEsc(pv.cat)}</div>
+      <div class="pv-h-sub"><span>${pvGoods(c.n)}</span>${pvPills(c)}</div></div>
+      <button type="button" class="pv-addbtn" data-pv-add="${vEsc(pv.cat)}">+ Товар</button></div>`;
+    const subs = [...new Set(pvInCat(pv.cat).map(pvSubOf))];
+    if (subs.length > 1 || (subs.length === 1 && subs[0] !== 'Другие')){
+      const cnt = s => pvInCat(pv.cat).filter(p => pvSubOf(p) === s).length;
+      head += `<div class="pv-subs">${['Все', ...subs].map(s =>
+        `<button type="button" class="pv-chip ${pv.sub === s ? 'active' : ''}" data-pv-sub="${vEsc(s)}">${vEsc(s)} <b>${s === 'Все' ? c.n : cnt(s)}</b></button>`).join('')}</div>`;
+    }
+  } else if (pv.cat === '*'){
+    head += `<div class="pv-head"><div><div class="pv-h-title">Все товары</div></div></div>`;
   }
+  if (searching) head += `<div class="pv-found">Найдено: ${list.length}${pv.q.trim() ? ` по запросу «${vEsc(pv.q.trim())}»` : ''}</div>`;
+
+  if (!list.length){
+    const empty = (inCat && !searching && pv.sub === 'Все')
+      ? `В этой категории пока пусто.<br><button type="button" class="btn" data-pv-add="${vEsc(pv.cat)}">Добавить товар</button>`
+      : 'Ничего не найдено.<br>Проверьте написание или сбросьте фильтр.';
+    return head + `<div class="pv-empty">${empty}</div>`;
+  }
+  return head + pvCardsHTML(list, !inCat);
+}
+
+// --- панель поиска и фильтров
+function pvChipsHTML(){
+  const scope = (pv.cat && pv.cat !== '*') ? pvInCat(pv.cat) : products;
+  const c = pvCount(scope);
+  const chip = (key, label, n) => (key !== 'all' && !n && pv.f !== key) ? '' :
+    `<button type="button" class="pv-chip f-${key} ${pv.f === key ? 'active' : ''}" data-pv-f="${key}">${label} <b>${n}</b></button>`;
+  return chip('all', 'Все', c.n) + chip('warn', 'Заканчивается', c.warn) + chip('one', 'Остался 1', c.one) + chip('out', 'Нет в наличии', c.out);
+}
+function pvUpdateTools(){
+  const tools = document.getElementById('prodTools');
+  if (!tools) return;
+  tools.style.display = currentTab === 'products' ? '' : 'none';
+  document.getElementById('pvBack').hidden = pv.cat === null && !pv.q && pv.f === 'all';
+  document.getElementById('pvClear').hidden = !pv.q;
+  document.getElementById('pvChips').innerHTML = products.length ? pvChipsHTML() : '';
+  const c = pvCount(products);
+  document.getElementById('countLabel').innerHTML = products.length
+    ? `<div class="pv-sum"><span>${pvGoods(c.n)}</span>${c.warn ? `<span class="w">заканчивается: ${c.warn}</span>` : ''}${c.out ? `<span class="o">нет в наличии: ${c.out}</span>` : ''}</div>`
+    : '';
+}
 
 function renderList(onlyId){
+  if (currentTab !== 'products') return;
   const list = document.getElementById('list');
-  const hasVar = p => Array.isArray(p.variants) && p.variants.length > 0;
-  const lowN = products.filter(p => hasVar(p) ? p.variants.some(v => v.stock != null && v.stock > 0 && v.stock <= 3) : (p.stock != null && p.stock > 0 && p.stock <= 3)).length;
-  const outN = products.filter(p => hasVar(p) ? p.variants.every(v => v.stock != null && v.stock <= 0) : (p.stock != null && p.stock <= 0)).length;
-  document.getElementById('countLabel').textContent = `${products.length} товар(ов)` + (lowN ? ` · заканчивается: ${lowN}` : '') + (outN ? ` · нет в наличии: ${outN}` : '');
-  if (onlyId != null){                       // обновляем только одну карточку (остаток +/−), без перерисовки всего списка
+  if (onlyId != null){                       // +/− остатка: меняем только одну карточку, список не прыгает
     const p = products.find(x => x.id === onlyId);
     const old = list.querySelector(`[data-card="${onlyId}"]`);
     if (p && old){
@@ -1078,17 +1393,65 @@ function renderList(onlyId){
       const fresh = tpl.content.firstElementChild;
       bindCardEvents(fresh);
       old.replaceWith(fresh);
+      pvUpdateTools();
       return;
     }
   }
-  if (products.length===0){
-    list.innerHTML = '<div class="empty">Пока нет ни одного товара — нажмите «+», чтобы добавить.</div>';
-    return;
-  }
-  list.innerHTML = products.map(adminCardHTML).join('');
-  list.classList.add('rendered');
+  pvUpdateTools();
+  list.innerHTML = pvBodyHTML();
   bindCardEvents(list);
 }
+
+function pvGo(patch, scroll){
+  Object.assign(pv, patch);
+  renderList();
+  if (scroll) document.getElementById('countLabel').scrollIntoView({ block:'start' });
+}
+function pvAdd(cat){
+  openModal(null);
+  if (cat) document.getElementById('fCategory').value = cat;
+  if (cat && pv.cat === cat && pv.sub !== 'Все' && pv.sub !== 'Другие') document.getElementById('fSub').value = pv.sub;
+}
+
+(function initProductsView(){
+  const list = document.getElementById('list');
+  const input = document.getElementById('pvSearch');
+  let t = null;
+  input.addEventListener('input', () => {
+    pv.q = input.value;
+    clearTimeout(t);
+    t = setTimeout(renderList, 120);
+    document.getElementById('pvClear').hidden = !pv.q;
+  });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
+  document.getElementById('pvClear').onclick = () => { input.value = ''; pv.q = ''; renderList(); input.focus(); };
+  document.getElementById('pvBack').onclick = () => {
+    if (pv.q || pv.f !== 'all'){ input.value = ''; pvGo({ q:'', f:'all' }); return; }   // сначала сбрасываем поиск и фильтр
+    pvGo({ cat:null, sub:'Все' }, true);
+  };
+  document.getElementById('pvChips').addEventListener('click', e => {
+    const b = e.target.closest('[data-pv-f]'); if (b) pvGo({ f:b.dataset.pvF });
+  });
+  list.addEventListener('click', e => {
+    if (currentTab !== 'products') return;
+    const add = e.target.closest('[data-pv-add]');
+    if (add){ e.stopPropagation(); pvAdd(add.dataset.pvAdd); return; }
+    const tog = e.target.closest('[data-pv-toggle]');
+    if (tog){
+      const id = Number(tog.dataset.pvToggle);
+      pvOpen.set(id, tog.getAttribute('aria-expanded') !== 'true');
+      renderList(id);
+      return;
+    }
+    const sub = e.target.closest('[data-pv-sub]');
+    if (sub){ pvGo({ sub:sub.dataset.pvSub }); return; }
+    const cat = e.target.closest('[data-pv-cat]');
+    if (cat){ input.value = ''; pvGo({ cat:cat.dataset.pvCat, sub:'Все', q:'', f:'all' }, true); }
+  });
+  list.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-pv-cat]')){ e.preventDefault(); e.target.click(); }
+  });
+})();
 
 function bindCardEvents(root){
   root.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openModal(Number(b.dataset.edit)));
@@ -1114,6 +1477,7 @@ function bindCardEvents(root){
 function stockState(stock){
   if (stock == null) return { cls:'', text:'учёт не ведётся' };
   if (stock <= 0) return { cls:'out', text:'нет в наличии' };
+  if (stock === 1) return { cls:'one', text:'остался 1' };
   if (stock <= 3) return { cls:'last', text:'заканчивается' };
   if (stock <= 10) return { cls:'low', text:'мало' };
   return { cls:'ok', text:'достаточно' };
@@ -1135,18 +1499,16 @@ function vEsc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'
 
 // блок «остаток по вкусам» в карточке товара: у каждого вкуса свой счётчик
 function variantsRowHTML(p){
-  const rows = p.variants.map(v => {
+  return p.variants.map(v => {
     const st = stockState(v.stock);
-    return `<div class="stock-row">
-      <span class="flavor-name">${vEsc(v.name)}</span>
+    return `<div class="stock-row ${st.cls ? 'fl-' + st.cls : ''}">
+      <span class="flavor-name">${hl(v.name, pv.q)}</span>
       <button class="stock-step" type="button" data-vstep="-1" data-id="${p.id}" data-name="${vEsc(v.name)}" aria-label="Минус один">−</button>
       <input class="v-stock-input" type="number" min="0" inputmode="numeric" placeholder="∞" data-id="${p.id}" data-name="${vEsc(v.name)}" value="${v.stock == null ? '' : v.stock}">
       <button class="stock-step" type="button" data-vstep="1" data-id="${p.id}" data-name="${vEsc(v.name)}" aria-label="Плюс один">+</button>
       <span class="stock-state ${st.cls}"><i></i>${st.text}</span>
     </div>`;
   }).join('');
-  const total = p.stock == null ? 'у части вкусов учёт не ведётся' : `${p.stock} шт.`;
-  return `<div class="stock-label" style="margin-top:12px;">Остаток по вкусам · всего: ${total}</div>${rows}`;
 }
 
 async function setVariantStock(id, name, body){
@@ -2842,6 +3204,7 @@ function openModal(id){
   document.getElementById('fName').value = p?.name || '';
   document.getElementById('fCategory').value = p?.category || '';
   document.getElementById('fSub').value = p?.subcategory || '';
+  document.getElementById('catListAdm').innerHTML = [...new Set(PV_GROUPS.flatMap(g => g.cats).concat(products.map(x => x.category).filter(Boolean)))].map(c => `<option value="${vEsc(c)}">`).join('');
   document.getElementById('subList').innerHTML = [...new Set((typeof products!=='undefined'?products:[]).map(x=>x.subcategory).filter(Boolean))].map(s=>`<option value="${s}">`).join('');
   document.getElementById('fPrice').value = p?.price || '';
   document.getElementById('fOldPrice').value = p?.old_price || '';
@@ -2916,7 +3279,7 @@ document.getElementById('overlay').addEventListener('click', e=>{ if(e.target.id
 document.getElementById('addBtn').onclick = () => {
   if (currentTab === 'promos') openPromoModal(null);
   else if (currentTab === 'announcements') openAnnModal(null);
-  else openModal(null);
+  else pvAdd(pv.cat && pv.cat !== '*' ? pv.cat : '');
 };
 
 function renderPhotoGrid(){
